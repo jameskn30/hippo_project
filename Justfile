@@ -50,46 +50,6 @@ sandbox-init:
 seed path:
     cargo run --manifest-path core/Cargo.toml --locked --quiet -- seed "$@"
 
-# Example: just app-setup
-# Install the desktop app dependencies.
-app-setup:
-    cd app && bun install --frozen-lockfile
-
-# Example: just app-dev
-# Run the Tauri desktop app in development mode.
-app-dev:
-    cd app && bun run tauri dev
-
-# Example: just app-show
-# Show the debug app while its development server is already running.
-app-show:
-    open app/src-tauri/target/debug/hippo-app
-
-# Example: just app-format
-# Format the desktop client source.
-app-format:
-    cd app && bun run format
-
-# Example: just app-lint
-# Run the desktop client linter.
-app-lint:
-    cd app && bun run lint
-
-# Example: just app-check
-# Check formatting, imports, and lint rules for the desktop client.
-app-check:
-    cd app && bun run check
-
-# Example: just app-fix
-# Apply safe formatting, import organization, and lint fixes to the desktop client.
-app-fix:
-    cd app && bun run fix
-
-# Example: just app-build
-# Build a distributable desktop app for this platform.
-app-build:
-    cd app && bun run tauri build
-
 # Example: just core-setup
 # Fetch the locked Rust core dependencies.
 core-setup:
