@@ -12,3 +12,19 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check scaffold scripts and plugin manifests
         run: bash scripts/check-scaffold.sh
+
+  rust-core:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare Rust
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - name: Check formatting
+        run: cargo +stable fmt --check
+      - name: Lint
+        run: cargo +stable clippy --locked --all-targets -- -D warnings
+      - name: Test
+        run: cargo +stable test --locked
