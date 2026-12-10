@@ -30,7 +30,9 @@ pub fn database_path() -> Result<PathBuf> {
         "{MIGRATIONS} must use a literal path without ~."
     );
     let path = base.join(parse_sqlite_url(&database_url)?);
-    soft_canonicalize::soft_canonicalize(path).context("Resolve configured database path")
+    let resolved =
+        soft_canonicalize::soft_canonicalize(path).context("Resolve configured database path")?;
+    Ok(resolved.components().collect())
 }
 
 fn setting(name: &str, fallback: Option<&str>) -> Result<String> {
