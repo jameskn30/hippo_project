@@ -1,0 +1,114 @@
+[
+  {
+    "relative_path": "trip.md",
+    "content": "---\ntitle: Trip plan\ntags: [travel, japan]\n---\n# Kyoto itinerary\n\nBook the train to Kyoto. See [hotel options](hotels.md).\n"
+  },
+  {
+    "relative_path": "empty.md",
+    "content": ""
+  },
+  {
+    "relative_path": "folder/filename.md",
+    "content": "Body **bold** and `code` without a heading."
+  },
+  {
+    "relative_path": "folder/.md",
+    "content": "Body without a title."
+  },
+  {
+    "relative_path": "unicode.md",
+    "content": "﻿---\r\ntitle:  Café 東京  \r\ntags: ['#旅', naïve, '##旅']\r\n---\r\n# Über 東京\r\n\r\n[Été](café.md) &amp; résumé.\r\n"
+  },
+  {
+    "relative_path": "broken-yaml.md",
+    "content": "---\ntitle: [unclosed\ntags: travel\n---\n# Usable heading\n"
+  },
+  {
+    "relative_path": "unclosed-yaml.md",
+    "content": "---\ntitle: a note\n\n# Usable heading\n"
+  },
+  {
+    "relative_path": "alias.md",
+    "content": "---\ntitle: &name Cached\ncopy: *name\n---\n# Usable heading\n"
+  },
+  {
+    "relative_path": "anchor-only.md",
+    "content": "---\ntitle: &name Cached\n---\n# Heading\n"
+  },
+  {
+    "relative_path": "dates.md",
+    "content": "---\ncreated: 2026-10-10\nupdated: 2026-10-10 12:13:14 Z\n---\n# Dates"
+  },
+  {
+    "relative_path": "yaml-scalars.md",
+    "content": "---\nyes_value: yes\non_value: on\nlegacy_octal: 012\nsexagesimal: 1:30\nlarge: 123456789012345678901234567890\n---\n# Scalars"
+  },
+  {
+    "relative_path": "non-string-yaml-key.md",
+    "content": "---\n42: value\n---\n# Numeric key"
+  },
+  {
+    "relative_path": "non-mapping-yaml.md",
+    "content": "---\n- title\n- value\n---\n# Sequence"
+  },
+  {
+    "relative_path": "duplicate-yaml.md",
+    "content": "---\ntitle: First\ntitle: Final\ntags: travel, #notes\n---\n# Heading"
+  },
+  {
+    "relative_path": "null-yaml.md",
+    "content": "---\nnull\n---\n# Heading"
+  },
+  {
+    "relative_path": "comment-yaml.md",
+    "content": "---\n# comment\n...\n# Heading"
+  },
+  {
+    "relative_path": "infinite-yaml.md",
+    "content": "---\nnumber: .inf\n---\n# Heading"
+  },
+  {
+    "relative_path": "tagged-yaml.md",
+    "content": "---\nnumber: !custom 5\n---\n# Heading"
+  },
+  {
+    "relative_path": "heading.md",
+    "content": "\nFirst title\n===========\n\n# Second title\n\n### **formatted** title\n"
+  },
+  {
+    "relative_path": "links.md",
+    "content": "# Links\n\n[one](note.md) ![a *picture*](cat.png) [![alt](i.png)](target.md)\n\n[reference][id] <https://example.org> <me@example.org>\n\n[id]: destination.md\n\n[[Obsidian link]]"
+  },
+  {
+    "relative_path": "uri.md",
+    "content": "# URLs\n\n[check](https://EXAMPLE.org/café?x=1&y=2) [bad](javascript:foo) ![inline](data:image/png;base64,AA==)"
+  },
+  {
+    "relative_path": "blocks.md",
+    "content": "# Hello\n\n> A **quote**\n> second line\n\n- One\n- **Two**\n\n```sh\nprintf 'hi\\n'\n```\n\n    indented code\n\n<div>\nblock\n</div>\n\nText <b>mixed</b> with  \nline break and new\nline.\n"
+  },
+  {
+    "relative_path": "inline.md",
+    "content": "# A &amp; *formatted* \\* heading\n\nSoft\nbreak and  \nhard break.\n\n` a  b ` and ![inline `code`](x.png)."
+  },
+  {
+    "relative_path": "line-endings.md",
+    "content": "# Title\r\rParagraph\r\nnext line\n\n---\n\nlast"
+  },
+  {
+    "relative_path": "list-gap.md",
+    "content": "#\n\n- first\n  - nested\n\n  new paragraph\n\n---\n\n[unused]: https://example.test"
+  },
+  {
+    "relative_path": "yaml-end-no-newline.md",
+    "content": "---\ntitle: End\n---"
+  },
+  {
+    "relative_path": "yaml-bad-escape.md",
+    "content": "---\ntitle: \"\\q\"\n---\n# Heading"
+  },
+  {
+    "relative_path": "yaml-complex.md",
+    "content": "---\ntitle: 'Nested'\ntags: ['#x', 3, '', x, X]\nmetadata:\n  quote: |-\n    first line\n    second line\n  nothing: null\n  flags: [true, false]\n---\n# Heading"
+  }
+]
