@@ -3,6 +3,12 @@
 version = 4
 
 [[package]]
+name = "adotenv"
+version = "1.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "59e9cb3869502535bc3c27b6ea7c12e3208a77cc28a222a5f0d2b928f172a923"
+
+[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -380,6 +386,7 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 name = "hippo-core"
 version = "0.1.0"
 dependencies = [
+ "adotenv",
  "anyhow",
  "chrono",
  "clap",
@@ -396,6 +403,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "soft-canonicalize",
  "tempfile",
  "unicode-normalization",
 ]
@@ -756,6 +764,12 @@ name = "smallvec"
 version = "1.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
+
+[[package]]
+name = "soft-canonicalize"
+version = "0.5.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "80111c43bbe801bcec3679d2ccba588a4618c11de4024abbd028ff50e33436dd"
 
 [[package]]
 name = "sqlite-wasm-rs"

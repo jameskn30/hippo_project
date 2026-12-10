@@ -109,10 +109,19 @@ fn read_value<'a>(
                         _ => return None,
                     }
                 } else {
-                    let Value::String(key) = read_value(events, depth + 1)? else {
+                    let Event::Scalar {
+                        value: key,
+                        style,
+                        tag,
+                        ..
+                    } = events.next()??
+                    else {
                         return None;
                     };
-                    values.insert(key, read_value(events, depth + 1)?);
+                    if scalar_kind(&key, style, tag.as_deref())? != "str" {
+                        return None;
+                    }
+                    values.insert(key.into_owned(), read_value(events, depth + 1)?);
                 }
             }
             events.next();
@@ -123,8 +132,8 @@ fn read_value<'a>(
     }
 }
 
-fn scalar(value: &str, style: ScalarStyle, tag: Option<&Tag>) -> Option<Value> {
-    let kind = match tag {
+fn scalar_kind<'a>(value: &str, style: ScalarStyle, tag: Option<&'a Tag>) -> Option<&'a str> {
+    Some(match tag {
         Some(tag) => tag.core_suffix()?,
         None if !matches!(style, ScalarStyle::Plain { .. }) => "str",
         None if matches!(value, "~" | "" | "null" | "Null" | "NULL") => "null",
@@ -133,8 +142,11 @@ fn scalar(value: &str, style: ScalarStyle, tag: Option<&Tag>) -> Option<Value> {
         None if FLOAT.is_match(value) => "float",
         None if TIMESTAMP.is_match(value) || date_shape(value) => "timestamp",
         None => "str",
-    };
-    match kind {
+    })
+}
+
+fn scalar(value: &str, style: ScalarStyle, tag: Option<&Tag>) -> Option<Value> {
+    match scalar_kind(value, style, tag)? {
         "str" => Some(Value::String(value.to_owned())),
         "null" => Some(Value::Null),
         "bool" => boolean(&value.to_ascii_lowercase()).map(Value::Bool),
@@ -265,4 +277,20 @@ fn timestamp(value: &str) -> Option<String> {
         output.push_str(&offset.to_string());
     }
     Some(output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::load;
+
+    #[test]
+    fn date_keys_must_be_yaml_strings() {
+        assert!(load("2026-12-10: meeting").is_none());
+        assert!(load("!!timestamp '2026-12-10': meeting").is_none());
+        assert_eq!(
+            load("'2026-12-10': meeting").unwrap()["2026-12-10"],
+            "meeting"
+        );
+        assert_eq!(load("date: 2026-12-10").unwrap()["date"], "2026-12-10");
+    }
 }

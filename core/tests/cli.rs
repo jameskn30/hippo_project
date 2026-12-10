@@ -401,3 +401,20 @@ fn indexing_retains_yaml_types_and_markdown_links() {
         serde_json::json!([{"kind":"link","label":"Été","target":"caf%C3%A9.md"},{"kind":"image","label":"alt","target":"cat.png"}])
     );
 }
+
+#[test]
+fn database_parent_follows_a_dangling_symlink_target() {
+    let f = Fixture::new();
+    let other = f.root.join("other");
+    fs::create_dir(&other).unwrap();
+    let name = f.database.file_name().unwrap();
+    initialize_database(&other.join(name));
+    std::os::unix::fs::symlink("other/missing", f.root.join("alias")).unwrap();
+    f.register();
+    let command = &mut f.command();
+    command
+        .env(DATABASE_ENV, "sqlite:alias/../existing%20store.sqlite3")
+        .env(SOURCE_ENV, "migrations")
+        .args(["vault", "list"]);
+    assert_eq!(stdout(checked(command, 0)), "No vaults registered.\n");
+}
