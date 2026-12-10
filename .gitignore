@@ -2,7 +2,7 @@
 node_modules/
 dist/
 
-# Rust / Tauri
+# Rust
 target/
 
 # Python

@@ -25,9 +25,6 @@ Inspect `Justfile`, package scripts, and tool configuration before running comma
 | Python lint, formatting, and types | `just lint` (Ruff lint, Ruff formatting check, and Pyright; stops at the first failure) |
 | Python | Compile changed files and inspect necessary imports using the core interpreter. Avoid starting services or opening databases during import checks. |
 | Core packaging | `just core-build` |
-| Frontend formatting, imports, and lint | `just app-check` |
-| Frontend types and production build | `cd app && bun run build` |
-| Native desktop packaging, when relevant | `just app-build` |
 | Shell scripts and plugin manifests | `just check` |
 | Diff whitespace | `git diff --check`; inspect new files separately |
 

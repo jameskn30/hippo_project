@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-tools=(git just bun uv cargo)
+tools=(git just uv python3 node npm)
 missing=0
 
 for tool in "${tools[@]}"; do
@@ -14,6 +14,6 @@ for tool in "${tools[@]}"; do
 done
 
 if [[ "$missing" -ne 0 ]]; then
-  printf '\nInstall missing tools before building the desktop app and core sidecar.\n' >&2
+  printf '\nInstall missing tools before working on the core.\n' >&2
   exit 1
 fi
