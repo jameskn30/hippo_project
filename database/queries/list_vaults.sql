@@ -22,3 +22,8 @@ WHERE deleted_at IS NOT NULL
 ORDER BY note_id;
 
 select * from note_index;
+
+select * from note_search;
+
+select * from note_search_config;
+select * from note_search_data;
