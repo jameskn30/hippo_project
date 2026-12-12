@@ -1,5 +1,4 @@
 mod completion;
-mod graph_cli;
 mod vault_cli;
 
 use std::{
@@ -10,7 +9,7 @@ use std::{
 
 use anyhow::Result;
 use clap::{CommandFactory, Parser, Subcommand, error::ErrorKind};
-use hippo_core::vault;
+use hippo_core::{config, knowledge_graph, vault};
 
 #[derive(Parser)]
 #[command(
@@ -39,20 +38,14 @@ enum Command {
     #[command(arg_required_else_help = true)]
     Vault {
         /// Override the database configured in .env.migrations or the environment.
-        #[arg(long, value_name = "PATH", value_parser = vault_cli::database_argument)]
+        #[arg(long, value_name = "PATH", value_parser = config::database_argument)]
         database: Option<PathBuf>,
         #[command(subcommand)]
         command: vault_cli::VaultCommand,
     },
     /// Extract entities, import notes, and search the knowledge graph.
     #[command(arg_required_else_help = true)]
-    Graph {
-        /// Override the vault database used to read captured notes.
-        #[arg(long, value_name = "PATH", value_parser = vault_cli::database_argument)]
-        database: Option<PathBuf>,
-        #[command(subcommand)]
-        command: graph_cli::GraphCommand,
-    },
+    Graph(knowledge_graph::GraphArgs),
     /// Validate one Markdown tree and seed its missing active notes.
     #[command(hide = true)]
     Seed {
@@ -68,7 +61,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
     }
     match cli.command {
         Some(Command::Vault { database, command }) => vault_cli::run(database, command),
-        Some(Command::Graph { database, command }) => graph_cli::run(database, command),
+        Some(Command::Graph(graph)) => graph.run(),
         Some(Command::Seed { path }) => {
             let (vault, inserted, skipped) = vault::seed(&path)?;
             vault_cli::print_vault(&vault);

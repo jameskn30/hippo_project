@@ -6,10 +6,19 @@ use std::{
 use adotenv::{Dialect, parse_with};
 use anyhow::{Context, Result, bail, ensure};
 use percent_encoding::percent_decode_str;
+use rustix::fs::{Access, access};
 
 const ENV_FILE: &str = ".env.migrations";
 const DATABASE_URL: &str = "HIPPO_MIGRATION_DATABASE_URL";
 const MIGRATIONS: &str = "MIGRATION_SRC_PATH";
+
+/// Validate an explicit CLI override for the catalog path.
+pub fn database_argument(value: &str) -> Result<PathBuf> {
+    let path = Path::new(value);
+    ensure!(path.is_file(), "Expected an existing database file");
+    access(path, Access::READ_OK | Access::WRITE_OK)?;
+    Ok(path.canonicalize()?)
+}
 
 /// Find the database using environment overrides and the nearest `.env.migrations`.
 /// Resolve relative paths from that file's directory, or from the current directory.

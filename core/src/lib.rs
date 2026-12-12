@@ -1,5 +1,5 @@
 pub mod config;
-pub mod graph;
+pub mod knowledge_graph;
 pub mod vault;
 
 mod schema;
