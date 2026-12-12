@@ -15,7 +15,8 @@ mod watch_events;
 
 pub use crate::common::database::{RefreshLockMode, lock_refresh};
 pub use note_repository::{
-    NoteStatus, SearchResult, Vault, list, note_page, note_status, open_database, read, search,
+    NoteCapture, NoteStatus, SearchResult, Vault, get_vault, list, note_page, note_status,
+    open_database, read, read_capture, search,
 };
 pub use seed::seed;
 pub use transform_worker::{IndexCounts, index};
