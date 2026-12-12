@@ -14,6 +14,7 @@ pub struct IndexCounts {
     pub failed: usize,
 }
 
+/// Parse captured Markdown outside the write transaction and publish each result separately.
 pub fn index(db: &mut Connection, id: i64) -> Result<(Vault, IndexCounts)> {
     let vault = note_repository::get_vault(db, id)?;
     let parser = markdown_parser();

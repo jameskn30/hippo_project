@@ -1,3 +1,5 @@
+//! Scan captures Markdown in SQLite. Index builds searchable fields from that capture.
+
 mod frontmatter;
 mod links;
 mod note_repository;
@@ -22,6 +24,7 @@ pub struct RefreshResult {
     pub outcome: Result<(ScanCounts, IndexCounts), String>,
 }
 
+/// Run indexing only after the scan completes successfully.
 pub fn refresh(db: &mut rusqlite::Connection, vault_id: i64) -> anyhow::Result<RefreshResult> {
     let scan = scan(db, vault_id)?;
     let outcome = match scan.outcome {

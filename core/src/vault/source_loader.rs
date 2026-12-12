@@ -139,6 +139,7 @@ pub(super) fn read_source(root: &Path, path: &Path) -> io::Result<String> {
     }
     let parent = relative.parent().expect("validated relative file path");
     let name = relative.file_name().expect("validated source name");
+    // Refuse symlinks inside the vault even if a path changes after validation.
     let directory_flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
     let mut directory = open(root, directory_flags, Mode::empty())?;
     for part in parent.components() {

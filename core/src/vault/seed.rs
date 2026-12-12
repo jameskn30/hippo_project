@@ -7,6 +7,7 @@ use super::{note_repository, source_loader, vault_registry};
 
 const MAX_TOTAL_BYTES: usize = 100 * 1024 * 1024;
 
+/// Validate the tree before writing, then insert notes only where no active capture exists.
 pub fn seed(path: &Path) -> Result<(note_repository::Vault, usize, usize)> {
     let root = vault_registry::canonical_root(&vault_registry::expand_home(path)?)?;
     let mut captures = Vec::new();

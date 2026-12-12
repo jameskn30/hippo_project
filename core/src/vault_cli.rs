@@ -103,6 +103,7 @@ pub(crate) fn run(database: Option<PathBuf>, command: VaultCommand) -> Result<Ex
             }
         }
         VaultCommand::Read { note_id } => {
+            // Emit the exact captured bytes so callers can pipe them to a file.
             io::stdout().write_all(vault::read(&db, note_id)?.as_bytes())?;
         }
         VaultCommand::Notes {

@@ -17,6 +17,7 @@ pub(super) fn expression(query: &str) -> Result<String> {
         "Search query must not contain NUL characters"
     );
     let normalized: String = query.nfc().collect();
+    // Quote each word so FTS5 treats the input as search terms.
     let terms: Vec<_> = WORD
         .find_iter(&normalized)
         .take(33)
