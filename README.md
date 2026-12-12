@@ -40,7 +40,7 @@ just doctor  # Check development tools
 just check   # Validate shell scripts and plugin manifests
 ```
 
-See the [core README](core/README.md) and [spec 02](docs/specs/02-core-application-structure.md). The engine runtime, knowledge graph, and MCP features are planned.
+See the [core README](core/README.md) and [spec 02](docs/specs/02-core-application-structure.md). For the optional Graphiti sidecar, see the [knowledge graph quick start](docs/architecture/knowledge-graph.md).
 
 The [core infrastructure guide](docs/architecture/core.md) covers the current files, commands, local environment, build output, and planned component folders.
 

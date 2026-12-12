@@ -71,13 +71,6 @@ pub(crate) enum VaultCommand {
     },
 }
 
-pub(crate) fn database_argument(value: &str) -> Result<PathBuf> {
-    let path = Path::new(value);
-    ensure!(path.is_file(), "Expected an existing database file");
-    access(path, Access::READ_OK | Access::WRITE_OK)?;
-    Ok(path.canonicalize()?)
-}
-
 fn root_argument(value: &str) -> Result<PathBuf> {
     let path = Path::new(value);
     ensure!(path.is_dir(), "Expected an existing vault directory");
