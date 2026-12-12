@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use anyhow::Result;
 use rusqlite::Connection;
 
@@ -20,45 +22,73 @@ pub fn index(db: &mut Connection, id: i64) -> Result<(Vault, IndexCounts)> {
     let parser = markdown_parser();
     let mut counts = IndexCounts::default();
     for entry in note_repository::catalog(db, id)? {
-        let Some(input) = note_repository::index_input(db, entry.id)?
-            .filter(|input| input.processor == PROCESSOR_VERSION)
-        else {
-            counts.skipped += 1;
-            continue;
-        };
-        if input.current {
-            counts.unchanged += 1;
-            continue;
+        index_note(db, &parser, entry.id, &mut counts)?;
+    }
+    Ok((vault, counts))
+}
+
+pub(super) fn index_pending(
+    db: &mut Connection,
+    parser: &markdown_it::MarkdownIt,
+    id: i64,
+    limit: u16,
+    stop: &AtomicBool,
+) -> Result<(usize, IndexCounts)> {
+    let notes = note_repository::pending_ids(db, id, PROCESSOR_VERSION, limit)?;
+    let mut counts = IndexCounts::default();
+    for note_id in &notes {
+        if stop.load(Ordering::Relaxed) {
+            break;
         }
-        match parse_note(&parser, &input.content, &input.path) {
-            Ok(parsed) => {
-                if note_repository::publish_index(
-                    db,
-                    entry.id,
-                    input.revision,
-                    PROCESSOR_VERSION,
-                    &parsed,
-                )? {
-                    counts.indexed += 1;
-                } else {
-                    counts.skipped += 1;
-                }
+        index_note(db, parser, *note_id, &mut counts)?;
+    }
+    Ok((notes.len(), counts))
+}
+
+fn index_note(
+    db: &mut Connection,
+    parser: &markdown_it::MarkdownIt,
+    note_id: i64,
+    counts: &mut IndexCounts,
+) -> Result<()> {
+    let Some(input) = note_repository::index_input(db, note_id)?
+        .filter(|input| input.processor == PROCESSOR_VERSION)
+    else {
+        counts.skipped += 1;
+        return Ok(());
+    };
+    if input.current {
+        counts.unchanged += 1;
+        return Ok(());
+    }
+    match parse_note(parser, &input.content, &input.path) {
+        Ok(parsed) => {
+            if note_repository::publish_index(
+                db,
+                note_id,
+                input.revision,
+                PROCESSOR_VERSION,
+                &parsed,
+            )? {
+                counts.indexed += 1;
+            } else {
+                counts.skipped += 1;
             }
-            Err(error) => {
-                let message = format!("{error:#}");
-                if note_repository::record_index_failure(
-                    db,
-                    entry.id,
-                    input.revision,
-                    PROCESSOR_VERSION,
-                    &message,
-                )? {
-                    counts.failed += 1;
-                } else {
-                    counts.skipped += 1;
-                }
+        }
+        Err(error) => {
+            let message = format!("{error:#}");
+            if note_repository::record_index_failure(
+                db,
+                note_id,
+                input.revision,
+                PROCESSOR_VERSION,
+                &message,
+            )? {
+                counts.failed += 1;
+            } else {
+                counts.skipped += 1;
             }
         }
     }
-    Ok((vault, counts))
+    Ok(())
 }

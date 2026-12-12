@@ -72,7 +72,11 @@ fn main() -> ExitCode {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(error) if error.kind() == ErrorKind::DisplayVersion => {
-            println!("Hippo core {}", env!("CARGO_PKG_VERSION"));
+            println!(
+                "v{}-{}",
+                env!("CARGO_PKG_VERSION"),
+                env!("HIPPO_BUILD_COMMIT")
+            );
             return ExitCode::SUCCESS;
         }
         Err(error) if error.kind() == ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {

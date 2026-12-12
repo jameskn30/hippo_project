@@ -12,18 +12,21 @@ pub fn seed(path: &Path) -> Result<(note_repository::Vault, usize, usize)> {
     let root = vault_registry::canonical_root(&vault_registry::expand_home(path)?)?;
     let mut captures = Vec::new();
     let mut total = 0;
-    let inventory = source_loader::walk_tree(&root, "Seed", |path, relative| -> Result<()> {
-        let content = source_loader::read_source(&root, path)
-            .with_context(|| format!("Read {}", path.display()))?;
-        total += content.len();
-        ensure!(
-            total <= MAX_TOTAL_BYTES,
-            "Seed Markdown exceeds 100 MiB in total"
-        );
-        captures.push((relative.to_owned(), content));
-        Ok(())
-    })?;
-    source_loader::verify_inventory(&root, &inventory)?;
+    let inventory = source_loader::walk_tree(
+        &root,
+        source_loader::TreeMode::Seed,
+        |path, relative| -> Result<()> {
+            let content = source_loader::read_source(&root, path)
+                .with_context(|| format!("Read {}", path.display()))?;
+            total += content.len();
+            ensure!(
+                total <= MAX_TOTAL_BYTES,
+                "Seed Markdown exceeds 100 MiB in total"
+            );
+            captures.push((relative.to_owned(), content));
+            Ok(())
+        },
+    )?;
     ensure!(
         !captures.is_empty(),
         "Seed tree must contain at least one .md file: {}",
@@ -36,6 +39,8 @@ pub fn seed(path: &Path) -> Result<(note_repository::Vault, usize, usize)> {
         !db_path.starts_with(&root),
         "The database must be outside the seed vault"
     );
+    let _manual_refresh = super::vault_watch::lock_refresh(&db_path, false)?;
+    source_loader::verify_inventory(&root, &inventory)?;
     let mut db = note_repository::open_database(&db_path)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let vault = vault_registry::register_root(&tx, &root)?;

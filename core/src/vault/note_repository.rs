@@ -110,15 +110,45 @@ pub(super) fn catalog(db: &Connection, vault_id: i64) -> rusqlite::Result<Vec<Ca
         "SELECT note_id, relative_path, content_hash, revision FROM note
          WHERE vault_id = ? AND deleted_at IS NULL ORDER BY note_id",
     )?;
+    statement.query_map([vault_id], catalog_entry)?.collect()
+}
+
+pub(super) fn capture_at(
+    db: &Connection,
+    vault_id: i64,
+    path: &str,
+) -> rusqlite::Result<Option<CatalogEntry>> {
+    db.query_row(
+        "SELECT note_id, relative_path, content_hash, revision FROM note
+         WHERE vault_id = ? AND relative_path = ? AND deleted_at IS NULL",
+        (vault_id, path),
+        catalog_entry,
+    )
+    .optional()
+}
+
+fn catalog_entry(row: &Row<'_>) -> rusqlite::Result<CatalogEntry> {
+    Ok(CatalogEntry {
+        id: row.get(0)?,
+        path: row.get(1)?,
+        hash: row.get(2)?,
+        revision: row.get(3)?,
+    })
+}
+
+pub(super) fn pending_ids(
+    db: &Connection,
+    vault_id: i64,
+    version: &str,
+    limit: u16,
+) -> rusqlite::Result<Vec<i64>> {
+    let mut statement = db.prepare_cached(
+        "SELECT note_id FROM note WHERE vault_id = ? AND deleted_at IS NULL
+         AND required_processor_version = ? AND processing_status IN ('pending', 'processing')
+         ORDER BY note_id LIMIT ?",
+    )?;
     statement
-        .query_map([vault_id], |row| {
-            Ok(CatalogEntry {
-                id: row.get(0)?,
-                path: row.get(1)?,
-                hash: row.get(2)?,
-                revision: row.get(3)?,
-            })
-        })?
+        .query_map((vault_id, version, limit), |row| row.get(0))?
         .collect()
 }
 

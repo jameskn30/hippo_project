@@ -10,6 +10,7 @@ mod source_loader;
 mod transform_worker;
 mod vault_registry;
 mod vault_scanner;
+mod vault_watch;
 
 pub use note_repository::{
     NoteStatus, SearchResult, Vault, list, note_page, note_status, open_database, read, search,
@@ -18,6 +19,7 @@ pub use seed::seed;
 pub use transform_worker::{IndexCounts, index};
 pub use vault_registry::register;
 pub use vault_scanner::{ScanCounts, ScanResult, scan};
+pub use vault_watch::{lock_refresh, watch};
 
 pub struct RefreshResult {
     pub vault: Vault,
