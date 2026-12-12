@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, TransactionBehavior};
 use rustix::fs::{Access, access};
 
-use super::repository::{self, Vault};
+use super::note_repository::{self, Vault};
 
 pub fn register(db: &mut Connection, path: &Path) -> Result<Vault> {
     let root = canonical_root(path)?;
@@ -48,7 +48,7 @@ pub(super) fn register_root(db: &Connection, root: &Path) -> Result<Vault> {
         .and_then(|name| name.to_str())
         .unwrap_or(stored_path);
     ensure!(!name.is_empty(), "Vault display name must not be blank");
-    for vault in repository::list(db)? {
+    for vault in note_repository::list(db)? {
         let existing = &vault.root;
         if same_directory(root, existing)? {
             return Ok(vault);
@@ -64,7 +64,7 @@ pub(super) fn register_root(db: &Connection, root: &Path) -> Result<Vault> {
             );
         }
     }
-    Ok(repository::create_vault(db, stored_path, name)?)
+    Ok(note_repository::create_vault(db, stored_path, name)?)
 }
 
 fn ancestor_alias(path: &Path, other: &Path) -> io::Result<bool> {
