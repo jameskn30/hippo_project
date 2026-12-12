@@ -360,7 +360,7 @@ pub(super) fn publish_index(
     id: i64,
     revision: i64,
     version: &str,
-    note: &super::parser::ParsedNote,
+    note: &super::parser::NoteIndexFields,
 ) -> Result<bool> {
     let transaction = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let updated = transaction.execute(
