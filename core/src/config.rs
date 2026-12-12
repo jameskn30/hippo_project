@@ -11,6 +11,8 @@ const ENV_FILE: &str = ".env.migrations";
 const DATABASE_URL: &str = "HIPPO_MIGRATION_DATABASE_URL";
 const MIGRATIONS: &str = "MIGRATION_SRC_PATH";
 
+/// Find the database using environment overrides and the nearest `.env.migrations`.
+/// Resolve relative paths from that file's directory, or from the current directory.
 pub fn database_path() -> Result<PathBuf> {
     let cwd = env::current_dir()?;
     let file = cwd
@@ -32,6 +34,7 @@ pub fn database_path() -> Result<PathBuf> {
     let path = base.join(parse_sqlite_url(&database_url)?);
     let resolved =
         soft_canonicalize::soft_canonicalize(path).context("Resolve configured database path")?;
+    // Rebuild the path from its components to drop any trailing separator.
     Ok(resolved.components().collect())
 }
 

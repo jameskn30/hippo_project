@@ -25,7 +25,7 @@ pub struct IndexCounts {
     pub failed: usize,
 }
 
-/// Index a vault's active captures on demand.
+/// Index active captures on demand, parsing outside write transactions.
 pub fn index(db: &mut Connection, id: i64) -> Result<(Vault, IndexCounts)> {
     let vault = note_repository::get_vault(db, id)?;
     let parser = markdown_parser();

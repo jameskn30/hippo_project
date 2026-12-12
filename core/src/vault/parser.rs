@@ -24,6 +24,7 @@ use serde_json::{Map, Value};
 
 use super::{frontmatter, source_loader::MAX_NOTE_BYTES};
 
+// Update this version and the migration when changes require existing indexes to be rebuilt.
 pub(super) const PROCESSOR_VERSION: &str = "markdown-v3";
 const MAX_FRONTMATTER_BYTES: usize = 64 * 1024;
 
@@ -69,6 +70,7 @@ fn split_frontmatter(content: &str) -> (Map<String, Value>, &str) {
             end = next;
         }
     }
+    // Treat malformed or oversized metadata as Markdown text.
     (Map::new(), content)
 }
 
@@ -217,6 +219,7 @@ pub(super) fn parse_note(
 }
 
 fn searchable_text(body: &str, parsed_body: &str, spans: &[((usize, usize), String)]) -> String {
+    // Locate lines using parser byte offsets, which account for any replaced NUL bytes.
     let lines: Vec<_> = body.split('\n').collect();
     let starts: Vec<_> = std::iter::once(0)
         .chain(

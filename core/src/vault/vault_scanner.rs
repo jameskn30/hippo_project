@@ -16,6 +16,7 @@ const SETTLE: Duration = Duration::from_millis(50);
 /// The selected vault and its scan counts or error message.
 pub struct ScanResult {
     pub vault: Vault,
+    /// An incomplete scan carries a diagnostic alongside the vault.
     pub outcome: Result<ScanCounts, String>,
 }
 
@@ -50,6 +51,7 @@ fn scan_with_root(
 ) -> Result<ScanResult> {
     let mut tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let vault = note_repository::get_vault(&tx, id)?;
+    // The savepoint lets us roll back note changes and still record the scan failure.
     let savepoint = tx.savepoint()?;
     let root_check = match &origin_root {
         Some(root) => RootCheck::Watched(**root),
@@ -151,6 +153,7 @@ fn reconcile(
         )));
     }
 
+    // Recheck missing paths after a short delay to avoid deleting notes during transient changes.
     source_loader::verify_inventory(root, &inventory)?;
     if has_missing_notes {
         confirm_absence(root, missing())?;

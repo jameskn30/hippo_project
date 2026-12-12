@@ -125,6 +125,7 @@ fn read_value<'a>(
                 }
             }
             events.next();
+            // Explicit keys override merged defaults.
             inherited.extend(values);
             Some(Value::Object(inherited))
         }
