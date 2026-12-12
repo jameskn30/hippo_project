@@ -101,6 +101,7 @@ fn root_argument(value: &str) -> Result<PathBuf> {
     Ok(path.canonicalize()?)
 }
 
+/// Open the selected database and dispatch the vault command.
 pub(crate) fn run(database: Option<PathBuf>, command: VaultCommand) -> Result<ExitCode> {
     let database = match database {
         Some(path) => path,

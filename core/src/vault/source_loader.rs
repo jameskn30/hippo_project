@@ -10,6 +10,7 @@ use rustix::fs::{Access, Mode, OFlags, access, open, openat};
 pub(super) const MAX_NOTE_BYTES: usize = 10 * 1024 * 1024;
 const MAX_ENTRIES: usize = 10_000;
 
+/// Validate a UTF-8 path before using it as a vault-relative key.
 pub(super) fn validate_relative(path: &Path) -> io::Result<&str> {
     let path_string = path
         .to_str()
@@ -25,6 +26,7 @@ pub(super) fn validate_relative(path: &Path) -> io::Result<&str> {
     Ok(path_string)
 }
 
+/// Recognize Markdown files by their case-insensitive extension.
 pub(super) fn markdown(path: &Path) -> bool {
     path.extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("md"))
@@ -42,6 +44,7 @@ pub(super) struct FileState {
 }
 
 impl From<&Metadata> for FileState {
+    /// Snapshot file identity and timestamps for stability checks.
     fn from(info: &Metadata) -> Self {
         Self {
             identity: DirectoryIdentity(info.dev(), info.ino()),
@@ -52,6 +55,7 @@ impl From<&Metadata> for FileState {
     }
 }
 
+/// Verify a directory stays within the vault and record its state.
 pub(super) fn directory_state(root: &Path, directory: &Path) -> io::Result<FileState> {
     if !directory.starts_with(root) || directory.canonicalize()? != directory {
         return Err(invalid(directory, "Directory changed or escapes the vault"));
@@ -64,12 +68,14 @@ pub(super) fn directory_state(root: &Path, directory: &Path) -> io::Result<FileS
     Ok(FileState::from(&info))
 }
 
+/// Recognize Obsidian and Git metadata paths that scanning skips.
 pub(super) fn excluded(path: &Path) -> bool {
     path.components().any(|component| {
         matches!(component, Component::Normal(name) if name == ".obsidian" || name == ".git")
     })
 }
 
+/// Check whether the vault root can be opened for enumeration.
 pub(super) fn root_available(root: &Path) -> bool {
     directory_state(root, root).is_ok() && fs::read_dir(root).is_ok()
 }
@@ -139,6 +145,7 @@ pub(super) fn walk_tree<E: From<io::Error>>(
     Ok(inventory)
 }
 
+/// Detect directory changes that invalidate the scan inventory.
 pub(super) fn verify_inventory(root: &Path, inventory: &[(PathBuf, FileState)]) -> io::Result<()> {
     for (directory, previous) in inventory {
         if directory_state(root, directory)? != *previous {
@@ -197,6 +204,7 @@ pub(super) fn read_source(root: &Path, path: &Path) -> io::Result<String> {
     String::from_utf8(raw).map_err(|_| invalid(path, "Source note must contain valid UTF-8"))
 }
 
+/// Check a relative path for absence without following symlinks.
 pub(super) fn is_absent(root: &Path, relative: &Path) -> io::Result<bool> {
     validate_relative(relative)?;
     if !root.symlink_metadata()?.is_dir() {

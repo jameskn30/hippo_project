@@ -104,6 +104,7 @@ pub(super) struct CatalogEntry {
     pub(super) revision: i64,
 }
 
+/// List active capture metadata for a full vault scan.
 pub(super) fn catalog(db: &Connection, vault_id: i64) -> rusqlite::Result<Vec<CatalogEntry>> {
     let mut statement = db.prepare(
         "SELECT note_id, relative_path, content_hash, revision FROM note
@@ -112,6 +113,7 @@ pub(super) fn catalog(db: &Connection, vault_id: i64) -> rusqlite::Result<Vec<Ca
     statement.query_map([vault_id], catalog_entry)?.collect()
 }
 
+/// Look up the active capture at one vault-relative path.
 pub(super) fn capture_at(
     db: &Connection,
     vault_id: i64,
@@ -126,6 +128,7 @@ pub(super) fn capture_at(
     .optional()
 }
 
+/// Decode the metadata shared by full scans and path lookups.
 fn catalog_entry(row: &Row<'_>) -> rusqlite::Result<CatalogEntry> {
     Ok(CatalogEntry {
         id: row.get(0)?,
@@ -135,6 +138,7 @@ fn catalog_entry(row: &Row<'_>) -> rusqlite::Result<CatalogEntry> {
     })
 }
 
+/// Fetch a bounded batch of notes for the active processor.
 pub(super) fn pending_ids(
     db: &Connection,
     vault_id: i64,
@@ -189,6 +193,7 @@ pub(super) fn insert_missing_note(
     Ok(true)
 }
 
+/// Capture changed content and advance the note's pending revision.
 pub(super) fn update_capture(
     db: &Connection,
     note: &CatalogEntry,
@@ -364,6 +369,7 @@ pub(super) struct IndexInput {
     pub(super) current: bool,
 }
 
+/// Read the captured revision and index freshness for one active note.
 pub(super) fn index_input(db: &Connection, id: i64) -> rusqlite::Result<Option<IndexInput>> {
     db.query_row(
         "SELECT n.relative_path, n.content, n.revision, n.required_processor_version,
@@ -416,6 +422,7 @@ pub(super) fn publish_index(
     Ok(true)
 }
 
+/// Record an error only while the attempted revision still needs indexing.
 pub(super) fn record_index_failure(
     db: &Connection,
     id: i64,

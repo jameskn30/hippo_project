@@ -33,6 +33,7 @@ const INDEX_BATCH_SIZE: u16 = 16;
 const RETRY: Duration = Duration::from_secs(5);
 const IDLE_WAKE: Duration = Duration::from_millis(250);
 
+/// Coordinate the exclusive watcher with shared manual command locks.
 pub fn lock_refresh(database: &Path, exclusive: bool) -> Result<File> {
     let mut path = database.canonicalize()?.into_os_string();
     path.push(".watch.lock");
@@ -72,10 +73,12 @@ struct Batch {
 }
 
 impl Batch {
+    /// Flush after quiet time or when the maximum batch delay expires.
     fn deadline(&self) -> Instant {
         (self.first + MAX_WAIT).min(self.last + QUIET)
     }
 
+    /// Replace the queued paths with a single full-scan request.
     fn request_full_scan(&mut self) {
         self.paths.clear();
         self.full = true;
@@ -89,6 +92,7 @@ struct EventSink {
 }
 
 impl EventSink {
+    /// Coalesce a watcher hint into a bounded batch for this vault.
     fn push(&self, root: &Path, event: notify::Result<Event>) {
         let now = Instant::now();
         let mut inbox = self.inbox.lock().expect("watch inbox is poisoned");
@@ -158,6 +162,7 @@ struct WatchedVault {
 }
 
 impl WatchedVault {
+    /// Attach a native directory watcher if the vault root is available.
     fn start_watcher(&mut self) {
         if self.watcher.is_some() || !source_loader::root_available(&self.vault.root) {
             return;
@@ -186,6 +191,7 @@ impl WatchedVault {
         }
     }
 
+    /// Take eligible work and leave subsequent events in a fresh batch.
     fn take_batch(&self, now: Instant, full_due: bool) -> Option<Batch> {
         let mut inbox = self.sink.inbox.lock().expect("watch inbox is poisoned");
         if full_due
@@ -200,6 +206,7 @@ impl WatchedVault {
         }
     }
 
+    /// Return the earlier of the next batch and full-scan deadlines.
     fn deadline(&self) -> Instant {
         let inbox = self.sink.inbox.lock().expect("watch inbox is poisoned");
         inbox
@@ -208,6 +215,7 @@ impl WatchedVault {
             .map_or(self.full_due, |batch| self.full_due.min(batch.deadline()))
     }
 
+    /// Capture due changes and report whether to wake the indexing worker.
     fn refresh_due(
         &mut self,
         db: &mut Connection,
@@ -251,6 +259,7 @@ impl WatchedVault {
         }
     }
 
+    /// Print the capture counts for one vault.
     fn report(&self, action: &str, counts: &ScanCounts) {
         println!(
             "Vault {} {action}: created {} | updated {} | unchanged {} | deleted {}",
@@ -259,6 +268,7 @@ impl WatchedVault {
     }
 }
 
+/// Run automatic capture and the indexing worker until shutdown.
 pub fn watch(
     db: &mut Connection,
     database: &Path,
@@ -339,6 +349,7 @@ pub fn watch(
     })
 }
 
+/// Drain pending notes in bounded batches across the selected vaults.
 fn index_pending(mut db: Connection, ids: &[i64], stop: &AtomicBool, wake: Receiver<()>) {
     let parser = markdown_parser();
     while !stop.load(Ordering::Relaxed) {

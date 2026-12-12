@@ -68,6 +68,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
     }
 }
 
+/// Handle CLI help and build information, then run the selected command.
 fn main() -> ExitCode {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,

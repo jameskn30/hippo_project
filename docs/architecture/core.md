@@ -1,5 +1,7 @@
 # Core infrastructure and commands
 
+For the Rust CLI, see [automatic vault scanning](automatic-vault-scan.md) and [build and version information](rust-release.md).
+
 **Status:** Python package, CLI vault registration/listing, shared registry, repository, and initial SQL migration implemented; engine runtime planned.
 
 **Updated:** 2026-11-11

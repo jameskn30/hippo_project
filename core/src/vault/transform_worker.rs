@@ -16,6 +16,7 @@ pub struct IndexCounts {
     pub failed: usize,
 }
 
+/// Index a vault's active captures on demand.
 pub fn index(db: &mut Connection, id: i64) -> Result<(Vault, IndexCounts)> {
     let vault = note_repository::get_vault(db, id)?;
     let parser = markdown_parser();
@@ -26,6 +27,7 @@ pub fn index(db: &mut Connection, id: i64) -> Result<(Vault, IndexCounts)> {
     Ok((vault, counts))
 }
 
+/// Process a bounded set of pending notes and check for shutdown between notes.
 pub(super) fn index_pending(
     db: &mut Connection,
     parser: &markdown_it::MarkdownIt,
@@ -44,6 +46,7 @@ pub(super) fn index_pending(
     Ok((notes.len(), counts))
 }
 
+/// Parse one captured revision and publish it only if it is still current.
 fn index_note(
     db: &mut Connection,
     parser: &markdown_it::MarkdownIt,

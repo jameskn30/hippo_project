@@ -24,10 +24,12 @@ pub struct ScanCounts {
     pub deleted: usize,
 }
 
+/// Reconcile the vault's current Markdown inventory on demand.
 pub fn scan(db: &mut Connection, id: i64) -> Result<ScanResult> {
     scan_with_root(db, id, None)
 }
 
+/// Reconcile a watched vault while checking its remembered root identity.
 pub(super) fn scan_watched(
     db: &mut Connection,
     id: i64,
@@ -36,6 +38,7 @@ pub(super) fn scan_watched(
     scan_with_root(db, id, Some(known_root))
 }
 
+/// Commit scan changes and status, or roll back captures and record the error.
 fn scan_with_root(
     db: &mut Connection,
     id: i64,
@@ -92,6 +95,7 @@ enum ScanError {
 }
 
 impl From<io::Error> for ScanError {
+    /// Classify read and inventory errors as filesystem failures.
     fn from(error: io::Error) -> Self {
         Self::Filesystem(error.into())
     }
@@ -102,6 +106,7 @@ enum RootCheck {
     Watched(Option<DirectoryIdentity>),
 }
 
+/// Compare the disk inventory with active captures and confirm missing paths.
 fn reconcile(
     db: &Connection,
     vault: &Vault,
@@ -166,6 +171,7 @@ fn reconcile(
     Ok((counts, identity))
 }
 
+/// Capture a path batch or request a full scan when its scope is uncertain.
 pub(super) fn capture_paths(
     db: &mut Connection,
     vault: &Vault,
@@ -200,6 +206,7 @@ pub(super) fn capture_paths(
     Ok(Some(counts))
 }
 
+/// Read and hash one note, then write it only if its content changed.
 fn capture(
     db: &Connection,
     vault: &Vault,
@@ -228,6 +235,7 @@ fn capture(
     Ok(())
 }
 
+/// Recheck missing paths before marking their notes deleted.
 fn confirm_absence<'a>(root: &Path, paths: impl Iterator<Item = &'a String>) -> io::Result<()> {
     for path in paths.map(Path::new) {
         if !source_loader::is_absent(root, path)? {
@@ -240,6 +248,7 @@ fn confirm_absence<'a>(root: &Path, paths: impl Iterator<Item = &'a String>) -> 
     Ok(())
 }
 
+/// Retry briefly when an editor leaves a file temporarily unreadable.
 fn read_with_retry(root: &Path, path: &Path) -> io::Result<String> {
     for _ in 1..READ_ATTEMPTS {
         match source_loader::read_source(root, path) {
