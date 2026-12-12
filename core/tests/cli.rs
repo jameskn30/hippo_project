@@ -156,7 +156,13 @@ fn help_version_and_argument_errors() {
     assert!(stdout(f.cli(&["--help"], 0)).contains("vault"));
     assert_eq!(
         stdout(f.cli(&["--version"], 0)),
-        concat!("Hippo core ", env!("CARGO_PKG_VERSION"), "\n")
+        concat!(
+            "v",
+            env!("CARGO_PKG_VERSION"),
+            "-",
+            env!("HIPPO_BUILD_COMMIT"),
+            "\n"
+        )
     );
     assert!(stdout(f.cli(&[], 2)).contains("Usage"));
     f.cli(&["vault"], 2);
@@ -319,9 +325,11 @@ fn incomplete_refresh_keeps_captures_and_defers_deletion() {
 
     fs::remove_file(note).unwrap();
     fs::write(f.vault.join("other.md"), "# New").unwrap();
-    let invalid = f.vault.join("invalid.txt");
-    fs::write(&invalid, "Non-Markdown file").unwrap();
-    assert!(stderr(f.vault(&["refresh", "1"], 1)).contains("Indexing was not run"));
+    let invalid = f.vault.join("invalid.md");
+    fs::write(&invalid, b"\xff").unwrap();
+    let error = stderr(f.vault(&["refresh", "1"], 1));
+    assert!(error.contains("Source note must contain valid UTF-8"));
+    assert!(error.contains("Indexing was not run"));
     assert_eq!(f.notes(), before);
     assert!(stdout(f.vault(&["read", "1"], 0)).contains("Original body"));
 

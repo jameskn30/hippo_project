@@ -45,4 +45,4 @@ is not evidence that an evaluation ran or passed.
 
 The engine may launch substantial evaluation runs as on-demand worker processes. Define result contracts and persistence alongside the first implemented evaluation flow; this design does not establish a separate service or database.
 
-See [core infrastructure](../../../../docs/architecture/core.md) for the current package and CLI.
+See [core infrastructure](../../core.md) for the current package and CLI.

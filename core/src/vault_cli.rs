@@ -2,6 +2,11 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
     process::ExitCode,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
 };
 
 use anyhow::{Result, ensure};
@@ -56,6 +61,17 @@ pub(crate) enum VaultCommand {
         #[arg(value_parser = value_parser!(i64).range(1..))]
         vault_id: i64,
     },
+    /// Keep explicitly selected vaults refreshed until stopped with Ctrl-C.
+    Watch {
+        #[arg(required = true, value_parser = value_parser!(i64).range(1..))]
+        vault_ids: Vec<i64>,
+        /// Seconds between full reconciliation scans.
+        #[arg(long, default_value_t = 300, value_parser = value_parser!(u64).range(1..=86_400))]
+        rescan_seconds: u64,
+        /// Use only scheduled scans for mounts with unreliable filesystem events.
+        #[arg(long)]
+        poll: bool,
+    },
     /// Search current indexed notes in one vault, best matches first.
     Search {
         #[arg(value_parser = value_parser!(i64).range(1..))]
@@ -78,12 +94,19 @@ fn root_argument(value: &str) -> Result<PathBuf> {
     Ok(path.canonicalize()?)
 }
 
+/// Open the selected database and dispatch the vault command.
 pub(crate) fn run(database: Option<PathBuf>, command: VaultCommand) -> Result<ExitCode> {
     let database = match database {
         Some(path) => path,
         None => config::database_path()?,
     };
     let mut db = vault::open_database(&database)?;
+    let _manual_refresh = matches!(
+        command,
+        VaultCommand::Scan { .. } | VaultCommand::Index { .. } | VaultCommand::Refresh { .. }
+    )
+    .then(|| vault::lock_refresh(&database, vault::RefreshLockMode::Manual))
+    .transpose()?;
     match command {
         VaultCommand::Add { path } => print_vault(&vault::register(&mut db, &path)?),
         VaultCommand::List => {
@@ -190,6 +213,23 @@ pub(crate) fn run(database: Option<PathBuf>, command: VaultCommand) -> Result<Ex
                 );
                 return Ok(ExitCode::FAILURE);
             }
+        }
+        VaultCommand::Watch {
+            vault_ids,
+            rescan_seconds,
+            poll,
+        } => {
+            let stop = Arc::new(AtomicBool::new(false));
+            let stop_signal = Arc::clone(&stop);
+            ctrlc::set_handler(move || stop_signal.store(true, Ordering::Relaxed))?;
+            vault::watch(
+                &mut db,
+                &database,
+                &vault_ids,
+                Duration::from_secs(rescan_seconds),
+                poll,
+                &stop,
+            )?;
         }
         VaultCommand::Search {
             vault_id,

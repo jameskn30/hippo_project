@@ -66,7 +66,7 @@ The package holds engine code, not user Markdown. The development vault root is 
 
 ## Later increments
 
-Shared vault registration lives in `hippo.vault.registry`. It resolves paths, validates accessible directories, reuses existing identities, and rejects overlapping roots. `VaultRepository.transaction()` groups conflict checks and insertion under one SQLite writer transaction. The three-field schema is unchanged. The [manual registry checks](../../core/src/hippo/vault/README.md#manual-verification) passed locally, and the CLI calls this shared logic. Remaining registry capabilities and ingestion are separate increments.
+Shared vault registration lives in `hippo.vault.registry`. It resolves paths, validates accessible directories, reuses existing identities, and rejects overlapping roots. `VaultRepository.transaction()` groups conflict checks and insertion under one SQLite writer transaction. The three-field schema is unchanged. The [manual registry checks](../architecture/legacy-python/vault/README.md#manual-verification) passed locally, and the CLI calls this shared logic. Remaining registry capabilities and ingestion are separate increments.
 
 Add working components as their requirements are approved, rather than empty implementations for every planned capability. The proposed sequence is vault registration and SQLite storage, manual ingestion, processing and directory watching, engine lifecycle and client integration, then managed MCP and optional workers.
 

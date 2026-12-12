@@ -8,9 +8,10 @@ use chrono::{SecondsFormat, Utc};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params};
 use sha2::{Digest, Sha256};
 
-use crate::schema;
+use crate::{common::database::canonical_database_path, schema};
 
 const VAULT_FIELDS: &str = "vault_id, root_path, display_name";
+const CAPTURE_FIELDS: &str = "note_id, relative_path, content_hash, revision";
 
 pub struct Vault {
     pub id: i64,
@@ -30,14 +31,7 @@ impl Vault {
 
 /// Open an existing database and verify its migration history before serving queries.
 pub fn open_database(path: &Path) -> Result<Connection> {
-    let path = path
-        .canonicalize()
-        .with_context(|| format!("Open database {}", path.display()))?;
-    ensure!(
-        path.is_file(),
-        "Database must be a regular file: {}",
-        path.display()
-    );
+    let path = canonical_database_path(path)?;
     let db = Connection::open_with_flags(
         &path,
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -105,20 +99,56 @@ pub(super) struct CatalogEntry {
     pub(super) revision: i64,
 }
 
+/// List active capture metadata for a full vault scan.
 pub(super) fn catalog(db: &Connection, vault_id: i64) -> rusqlite::Result<Vec<CatalogEntry>> {
-    let mut statement = db.prepare(
-        "SELECT note_id, relative_path, content_hash, revision FROM note
+    let mut statement = db.prepare(&format!(
+        "SELECT {CAPTURE_FIELDS} FROM note
          WHERE vault_id = ? AND deleted_at IS NULL ORDER BY note_id",
+    ))?;
+    statement.query_map([vault_id], catalog_entry)?.collect()
+}
+
+/// Look up the active capture at one vault-relative path.
+pub(super) fn capture_at(
+    db: &Connection,
+    vault_id: i64,
+    path: &str,
+) -> rusqlite::Result<Option<CatalogEntry>> {
+    db.query_row(
+        &format!(
+            "SELECT {CAPTURE_FIELDS} FROM note
+             WHERE vault_id = ? AND relative_path = ? AND deleted_at IS NULL",
+        ),
+        (vault_id, path),
+        catalog_entry,
+    )
+    .optional()
+}
+
+/// Decode the metadata shared by full scans and path lookups.
+fn catalog_entry(row: &Row<'_>) -> rusqlite::Result<CatalogEntry> {
+    Ok(CatalogEntry {
+        id: row.get(0)?,
+        path: row.get(1)?,
+        hash: row.get(2)?,
+        revision: row.get(3)?,
+    })
+}
+
+/// Fetch a bounded batch of notes for the active processor.
+pub(super) fn pending_ids(
+    db: &Connection,
+    vault_id: i64,
+    version: &str,
+    limit: u16,
+) -> rusqlite::Result<Vec<i64>> {
+    let mut statement = db.prepare_cached(
+        "SELECT note_id FROM note WHERE vault_id = ? AND deleted_at IS NULL
+         AND required_processor_version = ? AND processing_status IN ('pending', 'processing')
+         ORDER BY note_id LIMIT ?",
     )?;
     statement
-        .query_map([vault_id], |row| {
-            Ok(CatalogEntry {
-                id: row.get(0)?,
-                path: row.get(1)?,
-                hash: row.get(2)?,
-                revision: row.get(3)?,
-            })
-        })?
+        .query_map((vault_id, version, limit), |row| row.get(0))?
         .collect()
 }
 
@@ -160,6 +190,7 @@ pub(super) fn insert_missing_note(
     Ok(true)
 }
 
+/// Capture changed content and advance the note's pending revision.
 pub(super) fn update_capture(
     db: &Connection,
     note: &CatalogEntry,
@@ -359,6 +390,7 @@ pub(super) struct IndexInput {
     pub(super) current: bool,
 }
 
+/// Read the captured revision and index freshness for one active note.
 pub(super) fn index_input(db: &Connection, id: i64) -> rusqlite::Result<Option<IndexInput>> {
     db.query_row(
         "SELECT n.relative_path, n.content, n.revision, n.required_processor_version,
@@ -412,6 +444,7 @@ pub(super) fn publish_index(
     Ok(true)
 }
 
+/// Record an error only while the attempted revision still needs indexing.
 pub(super) fn record_index_failure(
     db: &Connection,
     id: i64,
