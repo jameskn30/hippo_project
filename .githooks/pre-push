@@ -1,0 +1,16 @@
+#!/bin/sh
+set -e
+
+if ! git diff --quiet HEAD -- 'core/*.rs'; then
+    printf '%s\n' 'Commit your Rust changes before pushing.' >&2
+    exit 1
+fi
+
+just format
+
+if ! git diff --quiet HEAD -- 'core/*.rs'; then
+    printf '%s\n' 'Formatting changed Rust files. Commit the fixes, then push again.' >&2
+    exit 1
+fi
+
+exec just lint
