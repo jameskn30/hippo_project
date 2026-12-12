@@ -2,8 +2,8 @@ use anyhow::Result;
 use rusqlite::Connection;
 
 use super::{
+    note_repository::{self, Vault},
     parser::{PROCESSOR_VERSION, markdown_parser, parse_note},
-    repository::{self, Vault},
 };
 
 #[derive(Default)]
@@ -15,11 +15,11 @@ pub struct IndexCounts {
 }
 
 pub fn index(db: &mut Connection, id: i64) -> Result<(Vault, IndexCounts)> {
-    let vault = repository::get_vault(db, id)?;
+    let vault = note_repository::get_vault(db, id)?;
     let parser = markdown_parser();
     let mut counts = IndexCounts::default();
-    for entry in repository::catalog(db, id)? {
-        let Some(input) = repository::index_input(db, entry.id)?
+    for entry in note_repository::catalog(db, id)? {
+        let Some(input) = note_repository::index_input(db, entry.id)?
             .filter(|input| input.processor == PROCESSOR_VERSION)
         else {
             counts.skipped += 1;
@@ -31,7 +31,7 @@ pub fn index(db: &mut Connection, id: i64) -> Result<(Vault, IndexCounts)> {
         }
         match parse_note(&parser, &input.content, &input.path) {
             Ok(parsed) => {
-                if repository::publish_index(
+                if note_repository::publish_index(
                     db,
                     entry.id,
                     input.revision,
@@ -45,7 +45,7 @@ pub fn index(db: &mut Connection, id: i64) -> Result<(Vault, IndexCounts)> {
             }
             Err(error) => {
                 let message = format!("{error:#}");
-                if repository::record_index_failure(
+                if note_repository::record_index_failure(
                     db,
                     entry.id,
                     input.revision,

@@ -22,12 +22,12 @@ use markdown_it::{MarkdownIt, Node};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use super::{frontmatter, source::MAX_NOTE_BYTES};
+use super::{frontmatter, source_loader::MAX_NOTE_BYTES};
 
 pub(super) const PROCESSOR_VERSION: &str = "markdown-v3";
 const MAX_FRONTMATTER_BYTES: usize = 64 * 1024;
 
-pub(super) struct ParsedNote {
+pub(super) struct NoteIndexFields {
     pub(super) title: String,
     pub(super) frontmatter_json: String,
     pub(super) tags_json: String,
@@ -133,7 +133,11 @@ fn extract_destinations<'a>(node: &'a Node, links: &mut Vec<Destination<'a>>) {
     }
 }
 
-pub(super) fn parse_note(markdown: &MarkdownIt, content: &str, path: &str) -> Result<ParsedNote> {
+pub(super) fn parse_note(
+    markdown: &MarkdownIt,
+    content: &str,
+    path: &str,
+) -> Result<NoteIndexFields> {
     ensure!(
         content.len() <= MAX_NOTE_BYTES,
         "Source note exceeds 10 MiB"
@@ -202,7 +206,7 @@ pub(super) fn parse_note(markdown: &MarkdownIt, content: &str, path: &str) -> Re
         .unwrap_or_default()
         .to_owned();
 
-    Ok(ParsedNote {
+    Ok(NoteIndexFields {
         title,
         frontmatter_json: serde_json::to_string(&frontmatter)?,
         tags_json: serde_json::to_string(&extract_tags(&frontmatter))?,

@@ -1,21 +1,21 @@
 mod frontmatter;
-mod indexer;
 mod links;
+mod note_repository;
 mod parser;
-mod registry;
-mod repository;
-mod scanner;
 mod search;
 mod seed;
-mod source;
+mod source_loader;
+mod transform_worker;
+mod vault_registry;
+mod vault_scanner;
 
-pub use indexer::{IndexCounts, index};
-pub use registry::register;
-pub use repository::{
+pub use note_repository::{
     NoteStatus, SearchResult, Vault, list, note_page, note_status, open_database, read, search,
 };
-pub use scanner::{ScanCounts, ScanResult, scan};
 pub use seed::seed;
+pub use transform_worker::{IndexCounts, index};
+pub use vault_registry::register;
+pub use vault_scanner::{ScanCounts, ScanResult, scan};
 
 pub struct RefreshResult {
     pub vault: Vault,
