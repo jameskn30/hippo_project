@@ -70,7 +70,7 @@ pub(super) fn create_vault(db: &Connection, root: &str, name: &str) -> rusqlite:
     )
 }
 
-pub(super) fn get_vault(db: &Connection, id: i64) -> Result<Vault> {
+pub fn get_vault(db: &Connection, id: i64) -> Result<Vault> {
     db.query_row(
         &format!("SELECT {VAULT_FIELDS} FROM vault WHERE vault_id = ?"),
         [id],
@@ -200,11 +200,33 @@ pub(super) fn mark_deleted(db: &Connection, note: &CatalogEntry) -> Result<()> {
 }
 
 pub fn read(db: &Connection, id: i64) -> Result<String> {
+    Ok(read_capture(db, id)?.content)
+}
+
+pub struct NoteCapture {
+    pub id: i64,
+    pub vault_id: i64,
+    pub path: String,
+    pub revision: i64,
+    pub content: String,
+}
+
+/// Read the Markdown and its revision together so provenance matches the captured content.
+pub fn read_capture(db: &Connection, id: i64) -> Result<NoteCapture> {
     ensure!(id > 0, "Note ID must be positive");
     db.query_row(
-        "SELECT content FROM note WHERE note_id = ? AND deleted_at IS NULL",
+        "SELECT vault_id, relative_path, revision, content
+         FROM note WHERE note_id = ? AND deleted_at IS NULL",
         [id],
-        |row| row.get(0),
+        |row| {
+            Ok(NoteCapture {
+                id,
+                vault_id: row.get(0)?,
+                path: row.get(1)?,
+                revision: row.get(2)?,
+                content: row.get(3)?,
+            })
+        },
     )
     .optional()?
     .with_context(|| format!("Note {id} is missing or deleted"))

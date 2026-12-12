@@ -30,6 +30,7 @@ serde_json = { version = "1", features = ["arbitrary_precision"] }
 sha2 = "0.10"
 soft-canonicalize = { version = "0.5.6", default-features = false }
 unicode-normalization = "0.1"
+ureq = { version = "3.6", default-features = false, features = ["json"] }
 
 [dev-dependencies]
 tempfile = "3"

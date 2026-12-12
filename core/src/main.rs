@@ -1,4 +1,5 @@
 mod completion;
+mod graph_cli;
 mod vault_cli;
 
 use std::{
@@ -43,6 +44,15 @@ enum Command {
         #[command(subcommand)]
         command: vault_cli::VaultCommand,
     },
+    /// Extract entities, import notes, and search the knowledge graph.
+    #[command(arg_required_else_help = true)]
+    Graph {
+        /// Override the vault database used to read captured notes.
+        #[arg(long, value_name = "PATH", value_parser = vault_cli::database_argument)]
+        database: Option<PathBuf>,
+        #[command(subcommand)]
+        command: graph_cli::GraphCommand,
+    },
     /// Validate one Markdown tree and seed its missing active notes.
     #[command(hide = true)]
     Seed {
@@ -58,6 +68,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
     }
     match cli.command {
         Some(Command::Vault { database, command }) => vault_cli::run(database, command),
+        Some(Command::Graph { database, command }) => graph_cli::run(database, command),
         Some(Command::Seed { path }) => {
             let (vault, inserted, skipped) = vault::seed(&path)?;
             vault_cli::print_vault(&vault);

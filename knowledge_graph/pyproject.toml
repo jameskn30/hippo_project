@@ -1,0 +1,27 @@
+[project]
+name = "hippo-knowledge-graph"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.168,<1",
+    "gliner2[local]==2.2.0",
+    "graphiti-core==0.32.1",
+    "pydantic>=2,<3",
+    "torch>=2.9,<3",
+    "uvicorn>=0.56,<1",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "knowledge_graph"
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
