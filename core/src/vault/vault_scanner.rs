@@ -42,20 +42,20 @@ pub(super) fn scan_watched(
 fn scan_with_root(
     db: &mut Connection,
     id: i64,
-    known_root: Option<&mut Option<DirectoryIdentity>>,
+    origin_root: Option<&mut Option<DirectoryIdentity>>,
 ) -> Result<ScanResult> {
     let mut tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let vault = note_repository::get_vault(&tx, id)?;
     let savepoint = tx.savepoint()?;
-    let root_check = match &known_root {
+    let root_check = match &origin_root {
         Some(root) => RootCheck::Watched(**root),
         None => RootCheck::Manual,
     };
     let outcome = match reconcile(&savepoint, &vault, root_check) {
-        Ok((counts, identity)) => {
+        Ok((counts, new_root)) => {
             savepoint.commit()?;
             note_repository::record_scan(&tx, id, true, None)?;
-            Ok((counts, identity))
+            Ok((counts, new_root))
         }
         Err(ScanError::RootChanged(error)) => {
             savepoint.finish()?;
@@ -79,9 +79,9 @@ fn scan_with_root(
     tx.commit()?;
     Ok(ScanResult {
         vault,
-        outcome: outcome.map(|(counts, identity)| {
-            if let Some(known_root) = known_root {
-                *known_root = Some(identity);
+        outcome: outcome.map(|(counts, new_root)| {
+            if let Some(origin_root_slot) = origin_root {
+                *origin_root_slot = Some(new_root);
             }
             counts
         }),
