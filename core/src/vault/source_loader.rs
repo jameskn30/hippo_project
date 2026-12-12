@@ -25,15 +25,17 @@ pub(super) fn validate_relative(path: &Path) -> io::Result<&str> {
     Ok(path_string)
 }
 
-fn markdown(path: &Path) -> bool {
+pub(super) fn markdown(path: &Path) -> bool {
     path.extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("md"))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct DirectoryIdentity(u64, u64);
+
 #[derive(PartialEq, Eq)]
 pub(super) struct FileState {
-    device: u64,
-    inode: u64,
+    pub(super) identity: DirectoryIdentity,
     modified: (i64, i64),
     changed: (i64, i64),
     size: u64,
@@ -42,8 +44,7 @@ pub(super) struct FileState {
 impl From<&Metadata> for FileState {
     fn from(info: &Metadata) -> Self {
         Self {
-            device: info.dev(),
-            inode: info.ino(),
+            identity: DirectoryIdentity(info.dev(), info.ino()),
             modified: (info.mtime(), info.mtime_nsec()),
             changed: (info.ctime(), info.ctime_nsec()),
             size: info.size(),
@@ -63,17 +64,32 @@ pub(super) fn directory_state(root: &Path, directory: &Path) -> io::Result<FileS
     Ok(FileState::from(&info))
 }
 
+pub(super) fn excluded(path: &Path) -> bool {
+    path.components().any(|component| {
+        matches!(component, Component::Normal(name) if name == ".obsidian" || name == ".git")
+    })
+}
+
 pub(super) fn root_available(root: &Path) -> bool {
     directory_state(root, root).is_ok() && fs::read_dir(root).is_ok()
 }
 
-/// Walk the same strict Markdown tree for scanning and seeding. The visitor can
-/// write captures incrementally inside a savepoint or retain them for seeding.
+#[derive(Clone, Copy)]
+pub(super) enum TreeMode {
+    Scan,
+    Seed,
+}
+
+/// Discover eligible Markdown and keep directory state for the final stability check.
 pub(super) fn walk_tree<E: From<io::Error>>(
     root: &Path,
-    operation: &str,
+    mode: TreeMode,
     mut visit: impl FnMut(&Path, &str) -> Result<(), E>,
 ) -> Result<Vec<(PathBuf, FileState)>, E> {
+    let operation = match mode {
+        TreeMode::Scan => "Scan",
+        TreeMode::Seed => "Seed",
+    };
     let mut directories = vec![root.to_owned()];
     let mut inventory = Vec::new();
     let mut count = 0;
@@ -91,6 +107,11 @@ pub(super) fn walk_tree<E: From<io::Error>>(
                 .into());
             }
             let kind = entry.file_type()?;
+            if matches!(mode, TreeMode::Scan)
+                && (kind.is_symlink() || excluded(Path::new(&entry.file_name())))
+            {
+                continue;
+            }
             if kind.is_symlink() {
                 return Err(invalid(
                     &path,
@@ -105,7 +126,7 @@ pub(super) fn walk_tree<E: From<io::Error>>(
                     .strip_prefix(root)
                     .map_err(|_| invalid(&path, "Source path escapes the vault"))?;
                 visit(&path, validate_relative(relative)?)?;
-            } else {
+            } else if matches!(mode, TreeMode::Seed) {
                 return Err(invalid(
                     &path,
                     &format!("{operation} file leaves must be regular .md files"),
