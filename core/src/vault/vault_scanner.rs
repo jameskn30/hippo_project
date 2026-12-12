@@ -3,9 +3,11 @@ use std::{collections::BTreeMap, io, path::Path, thread, time::Duration};
 use anyhow::{Context, Result};
 use rusqlite::{Connection, TransactionBehavior};
 
+use crate::common::filesystem::{DirectoryIdentity, invalid, root_available, root_identity};
+
 use super::{
     note_repository::{self, Vault},
-    source_loader::{self, DirectoryIdentity, TreeMode},
+    source_loader::{self, TreeMode},
 };
 
 const READ_ATTEMPTS: usize = 3;
@@ -65,10 +67,7 @@ fn scan_with_root(
         Err(ScanError::Filesystem(error)) => {
             // Finish the savepoint explicitly so rollback errors propagate.
             savepoint.finish()?;
-            (
-                Err(format!("{error:#}")),
-                source_loader::root_available(&vault.root),
-            )
+            (Err(format!("{error:#}")), root_available(&vault.root))
         }
         Err(ScanError::Storage(error)) => return Err(error),
     };
@@ -115,7 +114,7 @@ fn reconcile(
     root_check: RootCheck,
 ) -> Result<(ScanCounts, DirectoryIdentity), ScanError> {
     let root = &vault.root;
-    let identity = source_loader::root_identity(root)
+    let identity = root_identity(root)
         .with_context(|| format!("Access vault {}", root.display()))
         .map_err(ScanError::Filesystem)?;
     if matches!(root_check, RootCheck::Watched(Some(previous)) if previous != identity) {
@@ -163,7 +162,7 @@ fn reconcile(
         note_repository::mark_deleted(db, previous).map_err(ScanError::Storage)?;
         counts.deleted += 1;
     }
-    if source_loader::root_identity(root)? != identity {
+    if root_identity(root)? != identity {
         return Err(ScanError::RootChanged(format!(
             "Vault directory changed during the scan: {}",
             root.display()
@@ -180,8 +179,7 @@ pub(super) fn capture_paths(
     paths: impl IntoIterator<Item = impl AsRef<Path>>,
 ) -> Result<Option<ScanCounts>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let is_same_root =
-        || source_loader::root_identity(&vault.root).is_ok_and(|current| current == identity);
+    let is_same_root = || root_identity(&vault.root).is_ok_and(|current| current == identity);
     if !is_same_root() {
         return Ok(None);
     }
@@ -238,10 +236,7 @@ fn capture(
 fn confirm_absence<'a>(root: &Path, paths: impl Iterator<Item = &'a String>) -> io::Result<()> {
     for path in paths.map(Path::new) {
         if !source_loader::is_absent(root, path)? {
-            return Err(source_loader::invalid(
-                path,
-                "Note exists outside scanned inventory",
-            ));
+            return Err(invalid(path, "Note exists outside scanned inventory"));
         }
     }
     Ok(())

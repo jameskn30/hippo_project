@@ -37,7 +37,7 @@ core/
 
 The installable distribution is named `hippo-core`; Python imports use `hippo`, and the installed shell command is `hippo`. These names refer to the same project. The version lives in `pyproject.toml` and is read from installed package metadata.
 
-The vault package implements CLI registration/listing, shared registration rules, and storage. Ingestion and the remaining registry capabilities are planned. See the [vault guide](src/hippo/vault/README.md) for interfaces and manual verification. Other component folders contain planning READMEs only. Add Python implementations as functionality is approved. Each component shares the same project configuration and dependency lockfile.
+The vault package implements CLI registration/listing, shared registration rules, and storage. Ingestion and the remaining registry capabilities are planned. See the [vault guide](../docs/architecture/legacy-python/vault/README.md) for interfaces and manual verification. Other component folders contain planning READMEs only. Add Python implementations as functionality is approved. Each component shares the same project configuration and dependency lockfile.
 
 ## Development
 
@@ -81,7 +81,7 @@ Place `--database` before `add` or `list`. The CLI opens only the selected exist
 database, calls `VaultRegistry`, and closes its connection after each command.
 It does not choose a default database or run migrations. Help remains available
 without a database, including `uv run --locked hippo vault add --help`.
-See the [vault guide](src/hippo/vault/README.md#cli) for output, errors, and a
+See the [vault guide](../docs/architecture/legacy-python/vault/README.md#cli) for output, errors, and a
 disposable-database walkthrough.
 
 ## Code quality

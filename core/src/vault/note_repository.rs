@@ -8,7 +8,7 @@ use chrono::{SecondsFormat, Utc};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params};
 use sha2::{Digest, Sha256};
 
-use crate::schema;
+use crate::{common::database::canonical_database_path, schema};
 
 const VAULT_FIELDS: &str = "vault_id, root_path, display_name";
 const CAPTURE_FIELDS: &str = "note_id, relative_path, content_hash, revision";
@@ -27,19 +27,6 @@ impl Vault {
             name: row.get(2)?,
         })
     }
-}
-
-/// Resolve an existing database file before opening it or taking its refresh lock.
-pub(super) fn canonical_database_path(path: &Path) -> Result<PathBuf> {
-    let path = path
-        .canonicalize()
-        .with_context(|| format!("Open database {}", path.display()))?;
-    ensure!(
-        path.is_file(),
-        "Database must be a regular file: {}",
-        path.display()
-    );
-    Ok(path)
 }
 
 pub fn open_database(path: &Path) -> Result<Connection> {

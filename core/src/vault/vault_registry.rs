@@ -1,12 +1,13 @@
 use std::{
     env, fs, io,
-    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, TransactionBehavior};
 use rustix::fs::{Access, access};
+
+use crate::common::filesystem::DirectoryIdentity;
 
 use super::note_repository::{self, Vault};
 
@@ -82,7 +83,7 @@ fn same_directory(first: &Path, second: &Path) -> io::Result<bool> {
     }
     let metadata = || -> io::Result<_> { Ok((fs::metadata(first)?, fs::metadata(second)?)) };
     match metadata() {
-        Ok((a, b)) => Ok((a.dev(), a.ino()) == (b.dev(), b.ino())),
+        Ok((a, b)) => Ok(DirectoryIdentity::from(&a) == DirectoryIdentity::from(&b)),
         Err(error)
             if matches!(
                 error.kind(),

@@ -8,4 +8,4 @@ The proposed engine runtime launches and supervises a local Streamable HTTP serv
 
 The name `hippo.mcp_server` leaves the SDK's top-level `mcp` import available. No MCP SDK dependency or server is installed as part of this placeholder.
 
-See [core infrastructure](../../../../docs/architecture/core.md) for the current package and CLI.
+See [core infrastructure](../../core.md) for the current package and CLI.

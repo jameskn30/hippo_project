@@ -2,7 +2,7 @@
 
 **Status:** CLI registration/listing, shared register/list logic, Vault dataclass, repository, and initial migration implemented. Ingestion and remaining registry capabilities are planned.
 
-`hippo.vault` contains application code, with its Typer command group in `vault/vault_app.py`. The root CLI imports and registers `vault_app` from `hippo.vault.vault_app`. The command handlers call the shared registry through a command-owned repository, closing the connection on success or failure. See the [component structure convention](../../../../docs/architecture/component-structure.md).
+`hippo.vault` contains application code, with its Typer command group in `vault/vault_app.py`. The root CLI imports and registers `vault_app` from `hippo.vault.vault_app`. The command handlers call the shared registry through a command-owned repository, closing the connection on success or failure. See the [component structure convention](../../component-structure.md).
 
 The development Markdown vault data remains at `/Volumes/SSD/projects/hippo/data`, outside `core/src/hippo/`. Runtime/user vault roots will be selected separately. This package contains code that manages those directories, not their Markdown files.
 
@@ -140,4 +140,4 @@ Support manual reconciliation first, then directory watching and app-triggered u
 
 Start with vault, note, and index records. Add identities or persistent job records only when a concrete requirement needs them. Lookup/update, root relocation, monitoring/scan metadata, watching, and ingestion remain future steps.
 
-See [core infrastructure](../../../../docs/architecture/core.md) for the current package and CLI.
+See [core infrastructure](../../core.md) for the current package and CLI.

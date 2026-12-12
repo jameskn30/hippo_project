@@ -8,4 +8,4 @@ Substantial work may run in an engine-managed worker process when isolation or C
 
 Portable skill definitions belong in the repository's root `skills/` directory. This component will own evolution behavior; its interfaces and review flow remain to be designed.
 
-See [core infrastructure](../../../../docs/architecture/core.md) for the current package and CLI.
+See [core infrastructure](../../core.md) for the current package and CLI.

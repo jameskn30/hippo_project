@@ -8,4 +8,4 @@ Coordinate with User Notes Storage for current note data and with memory managem
 
 The viewer belongs in the desktop app. Shared graph behavior belongs in this component.
 
-See [core infrastructure](../../../../docs/architecture/core.md) for the current package and CLI.
+See [core infrastructure](../../core.md) for the current package and CLI.

@@ -63,7 +63,7 @@ hippo                 → installed command → hippo.cli.main → Typer
 python -m hippo       → hippo.__main__      → hippo.cli.main → Typer
 ```
 
-The version option reads installed package metadata, keeping `pyproject.toml` as the version source. The CLI provides help, version output, Typer's completion options, and `vault add`/`vault list` commands defined in `hippo.vault.vault_app`. Run `hippo vault --database PATH add DIRECTORY` or `hippo vault --database PATH list` against an existing, migrated database. The group callback records the selected path without opening storage; each handler opens a repository, calls the shared registry, and closes the connection on success or failure. Help works without a database. The CLI does not run migrations, start an engine, process notes, or connect to the desktop. See the [vault CLI guide](../../core/src/hippo/vault/README.md#cli).
+The version option reads installed package metadata, keeping `pyproject.toml` as the version source. The CLI provides help, version output, Typer's completion options, and `vault add`/`vault list` commands defined in `hippo.vault.vault_app`. Run `hippo vault --database PATH add DIRECTORY` or `hippo vault --database PATH list` against an existing, migrated database. The group callback records the selected path without opening storage; each handler opens a repository, calls the shared registry, and closes the connection on success or failure. Help works without a database. The CLI does not run migrations, start an engine, process notes, or connect to the desktop. See the [vault CLI guide](legacy-python/vault/README.md#cli).
 
 ## Commands available now
 
@@ -115,13 +115,13 @@ Each component folder contains a README describing its role. The vault package h
 
 | Component | Proposed responsibility |
 | --- | --- |
-| [Vault](../../core/src/hippo/vault/README.md), package `hippo.vault` | CLI registration/listing, Vault record, shared register/list rules, and SQLite repository implemented; remaining registry capabilities, change capture, ingestion, notes and indexes planned |
-| [MCP server](../../core/src/hippo/mcp_server/README.md) | Protocol adapter over core operations; lifecycle managed by the engine |
-| [Skill Dreamer](../../core/src/hippo/skill_dreamer/README.md) | Propose skill improvements and coordinate evaluation |
-| [Evaluation](../../core/src/hippo/evaluation/README.md) | Scenarios, scoring, run results, and reports |
-| [Knowledge graph](../../core/src/hippo/graph/README.md) | Shared graph operations and queries |
-| [Agent memory](../../core/src/hippo/memory/README.md) | Memory organization, retrieval, and lifecycle |
-| [Workflow engine](../../core/src/hippo/workflow_engine/README.md) | Execute definitions from the root `workflows/` directory |
+| [Vault](legacy-python/vault/README.md), package `hippo.vault` | CLI registration/listing, Vault record, shared register/list rules, and SQLite repository implemented; remaining registry capabilities, change capture, ingestion, notes and indexes planned |
+| [MCP server](legacy-python/mcp_server/README.md) | Protocol adapter over core operations; lifecycle managed by the engine |
+| [Skill Dreamer](legacy-python/skill_dreamer/README.md) | Propose skill improvements and coordinate evaluation |
+| [Evaluation](legacy-python/evaluation/README.md) | Scenarios, scoring, run results, and reports |
+| [Knowledge graph](legacy-python/graph/README.md) | Shared graph operations and queries |
+| [Agent memory](legacy-python/memory/README.md) | Memory organization, retrieval, and lifecycle |
+| [Workflow engine](legacy-python/workflow_engine/README.md) | Execute definitions from the root `workflows/` directory |
 
 The proposed runtime will coordinate these capabilities. Runtime code and engine-managed child processes will be added when their behavior is approved. The CLI uses the SQLite vault repository after the developer applies [dbmate migrations](../../database/migrations/README.md) separately. There is currently no watcher, engine API, background daemon, Docker configuration, or MCP server in the core implementation.
 

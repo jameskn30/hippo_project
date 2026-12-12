@@ -1,14 +1,14 @@
 # Hippo
 
-Hippo is a local-first knowledge engine for Markdown vaults. The Python core CLI registers vaults, scans notes, builds a local search index, and searches indexed content. Markdown files remain the source of truth. The Obsidian project vault is the planning source for later specs.
+Hippo is a local-first knowledge engine for Markdown vaults. The Rust core CLI registers vaults, scans notes, builds a local search index, and searches indexed content. Markdown files remain the source of truth. The Obsidian project vault is the planning source for later specs.
 
 The Tauri desktop app lives on the `ui-dev` branch.
 
 ## Project layout
 
-- `core/` — Python package and CLI foundation for the local engine and shared knowledge behavior.
+- `core/` — Rust library and CLI for the local engine and shared knowledge behavior.
 - `database/` — SQL migrations, reusable queries, and executable database utilities. See [database tools](database/README.md).
-- `data/` — development Markdown vault data at `/Volumes/SSD/projects/hippo/data`, outside `core/src/hippo/`; runtime vault roots are selected separately.
+- `data/` — development Markdown vault data at `/Volumes/SSD/projects/hippo/data`, outside `core/src/`; runtime vault roots are selected separately.
 - `workflows/` — human-editable Hippo workflow definitions.
 - `skills/` — portable agent instructions, including the [Hippo database skill](skills/hippo-database/SKILL.md), shared with Codex and Claude Code through project discovery links.
 - `plugins/claude-code/` and `plugins/codex/` — host-specific metadata and packaging.

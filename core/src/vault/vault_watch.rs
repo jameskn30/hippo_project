@@ -13,10 +13,13 @@ use anyhow::{Result, ensure};
 use notify::RecommendedWatcher;
 use rusqlite::Connection;
 
+use crate::common::{
+    database::{RefreshLockMode, canonical_database_path, lock_refresh},
+    filesystem::{DirectoryIdentity, root_available},
+};
+
 use super::{
     note_repository::{self, Vault},
-    refresh_lock::{RefreshLockMode, lock_refresh},
-    source_loader::{self, DirectoryIdentity},
     transform_worker,
     vault_scanner::{self, ScanCounts},
     watch_events::WatchEvents,
@@ -38,7 +41,7 @@ struct WatchedVault {
 impl WatchedVault {
     /// Attach a native directory watcher if the vault root is available.
     fn start_watcher(&mut self) {
-        if self.watcher.is_some() || !source_loader::root_available(&self.vault.root) {
+        if self.watcher.is_some() || !root_available(&self.vault.root) {
             return;
         }
         match self.events.attach(&self.vault.root) {
@@ -92,7 +95,7 @@ impl WatchedVault {
                 Ok(true)
             }
             Err(error) => {
-                if !source_loader::root_available(&self.vault.root) {
+                if !root_available(&self.vault.root) {
                     self.watcher = None;
                 }
                 self.full_due = Instant::now() + RETRY.min(interval);
@@ -122,7 +125,7 @@ pub fn watch(
 ) -> Result<()> {
     ensure!(!ids.is_empty(), "Select at least one registered vault");
     ensure!(!interval.is_zero(), "Rescan interval must be positive");
-    let database = note_repository::canonical_database_path(database)?;
+    let database = canonical_database_path(database)?;
     let _owner = lock_refresh(&database, RefreshLockMode::Watch)?;
     let (wake, ready) = sync_channel(1);
     let mut vaults = Vec::new();
