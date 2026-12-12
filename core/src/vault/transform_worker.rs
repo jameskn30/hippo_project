@@ -1,4 +1,10 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::Receiver,
+    },
+    time::Duration,
+};
 
 use anyhow::Result;
 use rusqlite::Connection;
@@ -7,6 +13,9 @@ use super::{
     note_repository::{self, Vault},
     parser::{PROCESSOR_VERSION, markdown_parser, parse_note},
 };
+
+const INDEX_BATCH_SIZE: u16 = 16;
+const IDLE_RECHECK: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 pub struct IndexCounts {
@@ -27,15 +36,42 @@ pub fn index(db: &mut Connection, id: i64) -> Result<(Vault, IndexCounts)> {
     Ok((vault, counts))
 }
 
+/// Drain pending notes in bounded batches across the selected vaults.
+pub(super) fn run_pending(mut db: Connection, ids: &[i64], stop: &AtomicBool, wake: Receiver<()>) {
+    let parser = markdown_parser();
+    while !stop.load(Ordering::Relaxed) {
+        let mut more = false;
+        for id in ids {
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+            match index_pending(&mut db, &parser, *id, stop) {
+                Ok((seen, counts)) => {
+                    more |= seen == usize::from(INDEX_BATCH_SIZE);
+                    if counts.indexed + counts.failed + counts.skipped > 0 {
+                        println!(
+                            "Vault {id} Index: indexed {} | skipped {} | failed {}",
+                            counts.indexed, counts.skipped, counts.failed
+                        );
+                    }
+                }
+                Err(error) => eprintln!("Vault {id} indexing failed: {error:#}"),
+            }
+        }
+        if !more {
+            let _ = wake.recv_timeout(IDLE_RECHECK);
+        }
+    }
+}
+
 /// Process a bounded set of pending notes and check for shutdown between notes.
-pub(super) fn index_pending(
+fn index_pending(
     db: &mut Connection,
     parser: &markdown_it::MarkdownIt,
     id: i64,
-    limit: u16,
     stop: &AtomicBool,
 ) -> Result<(usize, IndexCounts)> {
-    let notes = note_repository::pending_ids(db, id, PROCESSOR_VERSION, limit)?;
+    let notes = note_repository::pending_ids(db, id, PROCESSOR_VERSION, INDEX_BATCH_SIZE)?;
     let mut counts = IndexCounts::default();
     for note_id in &notes {
         if stop.load(Ordering::Relaxed) {

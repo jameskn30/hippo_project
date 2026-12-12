@@ -32,13 +32,17 @@ pub(super) fn markdown(path: &Path) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case("md"))
 }
 
+/// Filesystem device ID (`.0`) and inode number (`.1`).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct DirectoryIdentity(u64, u64);
 
+/// Metadata snapshot used to detect changes during a read or scan.
 #[derive(PartialEq, Eq)]
 pub(super) struct FileState {
     pub(super) identity: DirectoryIdentity,
+    /// Content modification time as seconds and nanoseconds.
     modified: (i64, i64),
+    /// Filesystem status change time as seconds and nanoseconds.
     changed: (i64, i64),
     size: u64,
 }
@@ -68,6 +72,11 @@ pub(super) fn directory_state(root: &Path, directory: &Path) -> io::Result<FileS
     Ok(FileState::from(&info))
 }
 
+/// Identify an accessible vault root for full and targeted scans.
+pub(super) fn root_identity(root: &Path) -> io::Result<DirectoryIdentity> {
+    Ok(directory_state(root, root)?.identity)
+}
+
 /// Recognize Obsidian and Git metadata paths that scanning skips.
 pub(super) fn excluded(path: &Path) -> bool {
     path.components().any(|component| {
@@ -77,7 +86,7 @@ pub(super) fn excluded(path: &Path) -> bool {
 
 /// Check whether the vault root can be opened for enumeration.
 pub(super) fn root_available(root: &Path) -> bool {
-    directory_state(root, root).is_ok() && fs::read_dir(root).is_ok()
+    root_identity(root).is_ok() && fs::read_dir(root).is_ok()
 }
 
 #[derive(Clone, Copy)]

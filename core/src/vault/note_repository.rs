@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use crate::schema;
 
 const VAULT_FIELDS: &str = "vault_id, root_path, display_name";
+const CAPTURE_FIELDS: &str = "note_id, relative_path, content_hash, revision";
 
 pub struct Vault {
     pub id: i64,
@@ -28,7 +29,8 @@ impl Vault {
     }
 }
 
-pub fn open_database(path: &Path) -> Result<Connection> {
+/// Resolve an existing database file before opening it or taking its refresh lock.
+pub(super) fn canonical_database_path(path: &Path) -> Result<PathBuf> {
     let path = path
         .canonicalize()
         .with_context(|| format!("Open database {}", path.display()))?;
@@ -37,6 +39,11 @@ pub fn open_database(path: &Path) -> Result<Connection> {
         "Database must be a regular file: {}",
         path.display()
     );
+    Ok(path)
+}
+
+pub fn open_database(path: &Path) -> Result<Connection> {
+    let path = canonical_database_path(path)?;
     let db = Connection::open_with_flags(
         &path,
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -106,10 +113,10 @@ pub(super) struct CatalogEntry {
 
 /// List active capture metadata for a full vault scan.
 pub(super) fn catalog(db: &Connection, vault_id: i64) -> rusqlite::Result<Vec<CatalogEntry>> {
-    let mut statement = db.prepare(
-        "SELECT note_id, relative_path, content_hash, revision FROM note
+    let mut statement = db.prepare(&format!(
+        "SELECT {CAPTURE_FIELDS} FROM note
          WHERE vault_id = ? AND deleted_at IS NULL ORDER BY note_id",
-    )?;
+    ))?;
     statement.query_map([vault_id], catalog_entry)?.collect()
 }
 
@@ -120,8 +127,10 @@ pub(super) fn capture_at(
     path: &str,
 ) -> rusqlite::Result<Option<CatalogEntry>> {
     db.query_row(
-        "SELECT note_id, relative_path, content_hash, revision FROM note
-         WHERE vault_id = ? AND relative_path = ? AND deleted_at IS NULL",
+        &format!(
+            "SELECT {CAPTURE_FIELDS} FROM note
+             WHERE vault_id = ? AND relative_path = ? AND deleted_at IS NULL",
+        ),
         (vault_id, path),
         catalog_entry,
     )

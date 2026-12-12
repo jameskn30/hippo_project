@@ -112,7 +112,7 @@ pub(crate) fn run(database: Option<PathBuf>, command: VaultCommand) -> Result<Ex
         command,
         VaultCommand::Scan { .. } | VaultCommand::Index { .. } | VaultCommand::Refresh { .. }
     )
-    .then(|| vault::lock_refresh(&database, false))
+    .then(|| vault::lock_refresh(&database, vault::RefreshLockMode::Manual))
     .transpose()?;
     match command {
         VaultCommand::Add { path } => print_vault(&vault::register(&mut db, &path)?),

@@ -3,7 +3,7 @@ use std::path::Path;
 use anyhow::{Context, Result, ensure};
 use rusqlite::TransactionBehavior;
 
-use super::{note_repository, source_loader, vault_registry};
+use super::{RefreshLockMode, lock_refresh, note_repository, source_loader, vault_registry};
 
 const MAX_TOTAL_BYTES: usize = 100 * 1024 * 1024;
 
@@ -34,12 +34,12 @@ pub fn seed(path: &Path) -> Result<(note_repository::Vault, usize, usize)> {
     );
     captures.sort_unstable_by(|left, right| left.0.cmp(&right.0));
 
-    let db_path = crate::config::database_path()?.canonicalize()?;
+    let db_path = note_repository::canonical_database_path(&crate::config::database_path()?)?;
     ensure!(
         !db_path.starts_with(&root),
         "The database must be outside the seed vault"
     );
-    let _manual_refresh = super::vault_watch::lock_refresh(&db_path, false)?;
+    let _manual_refresh = lock_refresh(&db_path, RefreshLockMode::Manual)?;
     source_loader::verify_inventory(&root, &inventory)?;
     let mut db = note_repository::open_database(&db_path)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;

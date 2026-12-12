@@ -11,11 +11,13 @@ use super::{
 const READ_ATTEMPTS: usize = 3;
 const SETTLE: Duration = Duration::from_millis(50);
 
+/// The selected vault and its scan counts or error message.
 pub struct ScanResult {
     pub vault: Vault,
     pub outcome: Result<ScanCounts, String>,
 }
 
+/// Note totals by outcome, including confirmed soft deletions.
 #[derive(Default)]
 pub struct ScanCounts {
     pub created: usize,
@@ -51,31 +53,31 @@ fn scan_with_root(
         Some(root) => RootCheck::Watched(**root),
         None => RootCheck::Manual,
     };
-    let outcome = match reconcile(&savepoint, &vault, root_check) {
-        Ok((counts, new_root)) => {
+    let (outcome, available) = match reconcile(&savepoint, &vault, root_check) {
+        Ok(capture) => {
             savepoint.commit()?;
-            note_repository::record_scan(&tx, id, true, None)?;
-            Ok((counts, new_root))
+            (Ok(capture), true)
         }
         Err(ScanError::RootChanged(error)) => {
             savepoint.finish()?;
-            note_repository::record_scan(&tx, id, false, Some(&error))?;
-            Err(error)
+            (Err(error), false)
         }
         Err(ScanError::Filesystem(error)) => {
             // Finish the savepoint explicitly so rollback errors propagate.
             savepoint.finish()?;
-            let message = format!("{error:#}");
-            note_repository::record_scan(
-                &tx,
-                id,
+            (
+                Err(format!("{error:#}")),
                 source_loader::root_available(&vault.root),
-                Some(&message),
-            )?;
-            Err(message)
+            )
         }
         Err(ScanError::Storage(error)) => return Err(error),
     };
+    note_repository::record_scan(
+        &tx,
+        id,
+        available,
+        outcome.as_ref().err().map(String::as_str),
+    )?;
     tx.commit()?;
     Ok(ScanResult {
         vault,
@@ -113,10 +115,9 @@ fn reconcile(
     root_check: RootCheck,
 ) -> Result<(ScanCounts, DirectoryIdentity), ScanError> {
     let root = &vault.root;
-    let identity = source_loader::directory_state(root, root)
+    let identity = source_loader::root_identity(root)
         .with_context(|| format!("Access vault {}", root.display()))
-        .map_err(ScanError::Filesystem)?
-        .identity;
+        .map_err(ScanError::Filesystem)?;
     if matches!(root_check, RootCheck::Watched(Some(previous)) if previous != identity) {
         return Err(ScanError::RootChanged(format!(
             "Vault directory changed at {}; restore the original directory or restart the watcher",
@@ -162,7 +163,7 @@ fn reconcile(
         note_repository::mark_deleted(db, previous).map_err(ScanError::Storage)?;
         counts.deleted += 1;
     }
-    if source_loader::directory_state(root, root)?.identity != identity {
+    if source_loader::root_identity(root)? != identity {
         return Err(ScanError::RootChanged(format!(
             "Vault directory changed during the scan: {}",
             root.display()
@@ -179,10 +180,8 @@ pub(super) fn capture_paths(
     paths: impl IntoIterator<Item = impl AsRef<Path>>,
 ) -> Result<Option<ScanCounts>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let is_same_root = || {
-        source_loader::directory_state(&vault.root, &vault.root)
-            .is_ok_and(|state| state.identity == identity)
-    };
+    let is_same_root =
+        || source_loader::root_identity(&vault.root).is_ok_and(|current| current == identity);
     if !is_same_root() {
         return Ok(None);
     }
