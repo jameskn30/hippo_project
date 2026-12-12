@@ -1,0 +1,127 @@
+use std::{collections::BTreeMap, io, path::Path, thread, time::Duration};
+
+use anyhow::{Context, Result};
+use rusqlite::{Connection, TransactionBehavior};
+
+use super::{
+    repository::{self, Vault},
+    source,
+};
+
+const READ_ATTEMPTS: usize = 3;
+const SETTLE: Duration = Duration::from_millis(50);
+
+pub struct ScanResult {
+    pub vault: Vault,
+    pub outcome: Result<ScanCounts, String>,
+}
+
+#[derive(Default)]
+pub struct ScanCounts {
+    pub created: usize,
+    pub updated: usize,
+    pub unchanged: usize,
+    pub deleted: usize,
+}
+
+pub fn scan(db: &mut Connection, id: i64) -> Result<ScanResult> {
+    let mut tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let vault = repository::get_vault(&tx, id)?;
+    let savepoint = tx.savepoint()?;
+    let outcome = match reconcile(&savepoint, &vault) {
+        Ok(counts) => {
+            savepoint.commit()?;
+            repository::record_scan(&tx, id, true, None)?;
+            Ok(counts)
+        }
+        Err(ScanError::Filesystem(error)) => {
+            // Finish the savepoint explicitly so rollback errors propagate.
+            savepoint.finish()?;
+            let message = format!("{error:#}");
+            repository::record_scan(&tx, id, source::root_available(&vault.root), Some(&message))?;
+            Err(message)
+        }
+        Err(ScanError::Storage(error)) => return Err(error),
+    };
+    tx.commit()?;
+    Ok(ScanResult { vault, outcome })
+}
+
+enum ScanError {
+    Filesystem(anyhow::Error),
+    Storage(anyhow::Error),
+}
+
+impl From<io::Error> for ScanError {
+    fn from(error: io::Error) -> Self {
+        Self::Filesystem(error.into())
+    }
+}
+
+fn reconcile(db: &Connection, vault: &Vault) -> Result<ScanCounts, ScanError> {
+    let root = &vault.root;
+    source::directory_state(root, root)
+        .with_context(|| format!("Access vault {}", root.display()))
+        .map_err(ScanError::Filesystem)?;
+    let mut remaining = repository::catalog(db, vault.id)
+        .map_err(|error| ScanError::Storage(error.into()))?
+        .into_iter()
+        .map(|entry| (entry.path.clone(), entry))
+        .collect::<BTreeMap<_, _>>();
+    let mut counts = ScanCounts::default();
+    let inventory = source::walk_tree(root, "Scan", |path, relative| -> Result<(), ScanError> {
+        let content = read_with_retry(root, path)
+            .with_context(|| format!("Read {}", path.display()))
+            .map_err(ScanError::Filesystem)?;
+        let hash = repository::hash(&content);
+        match remaining.remove(relative) {
+            None => {
+                repository::insert_note(db, vault.id, relative, &content, &hash)
+                    .map_err(|error| ScanError::Storage(error.into()))?;
+                counts.created += 1;
+            }
+            Some(previous) if previous.hash == hash => counts.unchanged += 1,
+            Some(previous) => {
+                repository::update_capture(db, &previous, &content, &hash)
+                    .map_err(ScanError::Storage)?;
+                counts.updated += 1;
+            }
+        }
+        Ok(())
+    })?;
+
+    source::verify_inventory(root, &inventory)?;
+    if !remaining.is_empty() {
+        confirm_absence(root, remaining.keys())?;
+        thread::sleep(SETTLE);
+        confirm_absence(root, remaining.keys())?;
+        source::verify_inventory(root, &inventory)?;
+    }
+    for previous in remaining.values() {
+        repository::mark_deleted(db, previous).map_err(ScanError::Storage)?;
+        counts.deleted += 1;
+    }
+    Ok(counts)
+}
+
+fn confirm_absence<'a>(root: &Path, paths: impl Iterator<Item = &'a String>) -> io::Result<()> {
+    for path in paths.map(Path::new) {
+        if !source::is_absent(root, path)? {
+            return Err(source::invalid(
+                path,
+                "Note exists outside scanned inventory",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn read_with_retry(root: &Path, path: &Path) -> io::Result<String> {
+    for _ in 1..READ_ATTEMPTS {
+        match source::read_source(root, path) {
+            Err(error) if error.kind() != io::ErrorKind::InvalidData => thread::sleep(SETTLE),
+            result => return result,
+        }
+    }
+    source::read_source(root, path)
+}

@@ -19,16 +19,20 @@ check:
     ./scripts/check-scaffold.sh
 
 # Example: just lint
-# Check Python core lint, formatting, and types without editing source files.
+# Check Rust core formatting and lint rules without editing source files.
 lint:
-    cd core && uv run --locked ruff check src
-    cd core && uv run --locked ruff format --check src
-    cd core && uv run --locked pyright --project ../pyrightconfig.json --warnings
+    cargo fmt --manifest-path core/Cargo.toml --check
+    cargo clippy --manifest-path core/Cargo.toml --locked --all-targets -- -D warnings
 
 # Example: just format
-# Format Python core source files.
+# Format Rust core source and tests.
 format:
-    cd core && uv run --locked ruff format src
+    cargo fmt --manifest-path core/Cargo.toml
+
+# Example: just core-test
+# Run the Rust core tests.
+core-test:
+    cargo test --manifest-path core/Cargo.toml --locked
 
 # Example: just setup
 # Report the development tools needed for the current scaffold.
@@ -44,22 +48,22 @@ sandbox-init:
 # Validate a Markdown folder recursively, then seed its vault and missing notes.
 [positional-arguments]
 seed path:
-    uv run --project core --locked python scripts/seed.py "$@"
+    cargo run --manifest-path core/Cargo.toml --locked --quiet -- seed "$@"
 
 # Example: just core-setup
-# Install the Python core and synchronize its dependencies.
+# Fetch the locked Rust core dependencies.
 core-setup:
-    cd core && uv sync
+    cargo fetch --manifest-path core/Cargo.toml --locked
 
 # Example: just core-help
 # Show the Hippo core command-line help.
 core-help:
-    cd core && uv run hippo --help
+    cargo run --manifest-path core/Cargo.toml --locked --quiet -- --help
 
 # Example: just core-build
-# Build the Python core source archive and wheel into core/dist/.
+# Build the release executable at core/target/release/hippo.
 core-build:
-    cd core && uv build
+    cargo build --manifest-path core/Cargo.toml --release --locked
 
 # Examples:
 #   just data-migrate install

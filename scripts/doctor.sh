@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-tools=(git just uv python3 node npm)
+tools=(git just cargo python3 node npm)
 missing=0
 
 for tool in "${tools[@]}"; do
