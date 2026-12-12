@@ -2,6 +2,7 @@ use std::{path::PathBuf, process::ExitCode};
 
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand, value_parser};
+use rusqlite::Connection;
 
 use crate::{config, vault};
 
@@ -20,10 +21,13 @@ pub struct GraphArgs {
 enum GraphCommand {
     /// Check whether the graph service is ready.
     Status,
-    /// Send the current captured revision of a note to the graph service.
+    /// Ingest one captured note or every active capture in a vault.
     Ingest {
-        #[arg(value_parser = value_parser!(i64).range(1..))]
-        note_id: i64,
+        #[arg(value_parser = value_parser!(i64).range(1..), required_unless_present = "vault_id", conflicts_with = "vault_id")]
+        note_id: Option<i64>,
+        /// Ingest the current captures for this vault ID.
+        #[arg(long = "vault", value_name = "VAULT_ID", value_parser = value_parser!(i64).range(1..))]
+        vault_id: Option<i64>,
     },
     /// Extract entity mentions from a captured note with GLiNER.
     Entities {
@@ -56,7 +60,12 @@ impl GraphArgs {
         let db = vault::open_database(&path)?;
         let catalog = db.path().context("Resolve vault catalog path")?;
         match self.command {
-            GraphCommand::Ingest { note_id } => {
+            GraphCommand::Ingest {
+                vault_id: Some(vault_id),
+                ..
+            } => ingest_vault(&graph, &db, catalog, vault_id)?,
+            GraphCommand::Ingest { note_id, .. } => {
+                let note_id = note_id.context("Provide a note ID or --vault")?;
                 let note = vault::read_capture(&db, note_id)?;
                 let vault = vault::get_vault(&db, note.vault_id)?;
                 let receipt = graph.ingest(catalog, &vault, &note)?;
@@ -91,4 +100,36 @@ impl GraphArgs {
         }
         Ok(ExitCode::SUCCESS)
     }
+}
+
+fn ingest_vault(graph: &Client, db: &Connection, catalog: &str, vault_id: i64) -> Result<()> {
+    let vault = vault::get_vault(db, vault_id)?;
+    let mut cursor = 0;
+    let mut ingested = 0;
+    let mut reused = 0;
+
+    loop {
+        let notes = vault::note_page(db, vault_id, cursor, 100)?;
+        if notes.is_empty() {
+            break;
+        }
+        for status in notes {
+            let note = vault::read_capture(db, status.id)?;
+            let receipt = graph.ingest(catalog, &vault, &note).with_context(|| {
+                format!(
+                    "Ingest note {} revision {} from vault {vault_id}",
+                    note.id, note.revision
+                )
+            })?;
+            if receipt.already_ingested {
+                reused += 1;
+            } else {
+                ingested += 1;
+            }
+            cursor = status.id;
+        }
+    }
+
+    println!("Vault {vault_id}: {ingested} ingested, {reused} already ingested.");
+    Ok(())
 }
