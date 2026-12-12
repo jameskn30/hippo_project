@@ -12,6 +12,7 @@ use super::note_repository::{self, Vault};
 
 pub fn register(db: &mut Connection, path: &Path) -> Result<Vault> {
     let root = canonical_root(path)?;
+    // Serialize the overlap check and insert so two registrations cannot race.
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let vault = register_root(&tx, &root)?;
     tx.commit()?;

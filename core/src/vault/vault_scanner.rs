@@ -13,6 +13,7 @@ const SETTLE: Duration = Duration::from_millis(50);
 
 pub struct ScanResult {
     pub vault: Vault,
+    /// An incomplete scan carries a diagnostic alongside the vault.
     pub outcome: Result<ScanCounts, String>,
 }
 
@@ -27,6 +28,7 @@ pub struct ScanCounts {
 pub fn scan(db: &mut Connection, id: i64) -> Result<ScanResult> {
     let mut tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let vault = note_repository::get_vault(&tx, id)?;
+    // The savepoint lets us roll back note changes and still record the scan failure.
     let savepoint = tx.savepoint()?;
     let outcome = match reconcile(&savepoint, &vault) {
         Ok(counts) => {
@@ -96,6 +98,7 @@ fn reconcile(db: &Connection, vault: &Vault) -> Result<ScanCounts, ScanError> {
             Ok(())
         })?;
 
+    // Recheck missing paths after a short delay to avoid deleting notes during transient changes.
     source_loader::verify_inventory(root, &inventory)?;
     if !remaining.is_empty() {
         confirm_absence(root, remaining.keys())?;

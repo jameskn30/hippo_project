@@ -28,6 +28,7 @@ impl Vault {
     }
 }
 
+/// Open an existing database and verify its migration history before serving queries.
 pub fn open_database(path: &Path) -> Result<Connection> {
     let path = path
         .canonicalize()
@@ -182,6 +183,7 @@ pub(super) fn update_capture(
     Ok(())
 }
 
+/// Keep the last capture and advance the revision to invalidate in-flight index work.
 pub(super) fn mark_deleted(db: &Connection, note: &CatalogEntry) -> Result<()> {
     let affected = db.execute(
         "UPDATE note SET deleted_at = ?1, revision = revision + 1
@@ -305,6 +307,7 @@ pub fn search(
     );
     let expression = super::search::expression(query)?;
     get_vault(db, vault_id)?;
+    // Filter out stale index rows here. BM25 weights title matches higher and ranks lower scores first.
     let mut statement = db.prepare(
         "SELECT n.note_id, n.relative_path, i.title, bm25(note_search, 5.0, 1.0) AS score
          FROM note_search
@@ -355,6 +358,7 @@ pub(super) fn index_input(db: &Connection, id: i64) -> rusqlite::Result<Option<I
     .optional()
 }
 
+/// Commit the index and ready status together. Return `false` if the result is stale.
 pub(super) fn publish_index(
     db: &mut Connection,
     id: i64,
@@ -393,6 +397,7 @@ pub(super) fn record_index_failure(
     version: &str,
     error: &str,
 ) -> Result<bool> {
+    // Another run may have already published a current index for this note.
     let updated = db.execute(
         "UPDATE note SET processing_status = 'failed', last_error = ?1
          WHERE note_id = ?2 AND revision = ?3 AND required_processor_version = ?4
