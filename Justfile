@@ -70,6 +70,11 @@ core-build:
 core-install:
     cargo install --path core --locked --bin hippo
 
+# Start Neo4j and open Neo4j Browser on macOS.
+graph-browser:
+    docker compose up --wait neo4j
+    open http://127.0.0.1:7474/browser/
+
 # Examples:
 #   just data-migrate install
 #   just data-migrate check --env-file .env.migrations
