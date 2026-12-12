@@ -1,15 +1,17 @@
 use std::{
-    fs::{self, File, Metadata},
+    fs::{self, File},
     io::{self, ErrorKind, Read},
-    os::unix::fs::MetadataExt,
     path::{Component, Path, PathBuf},
 };
 
-use rustix::fs::{Access, Mode, OFlags, access, open, openat};
+use rustix::fs::{Mode, OFlags, open, openat};
+
+use crate::common::filesystem::{FileState, directory_state, invalid};
 
 pub(super) const MAX_NOTE_BYTES: usize = 10 * 1024 * 1024;
 const MAX_ENTRIES: usize = 10_000;
 
+/// Validate a UTF-8 path before using it as a vault-relative key.
 pub(super) fn validate_relative(path: &Path) -> io::Result<&str> {
     let path_string = path
         .to_str()
@@ -25,55 +27,35 @@ pub(super) fn validate_relative(path: &Path) -> io::Result<&str> {
     Ok(path_string)
 }
 
-fn markdown(path: &Path) -> bool {
+/// Recognize Markdown files by their case-insensitive extension.
+pub(super) fn markdown(path: &Path) -> bool {
     path.extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("md"))
 }
 
-#[derive(PartialEq, Eq)]
-pub(super) struct FileState {
-    device: u64,
-    inode: u64,
-    modified: (i64, i64),
-    changed: (i64, i64),
-    size: u64,
+/// Recognize Obsidian and Git metadata paths that scanning skips.
+pub(super) fn excluded(path: &Path) -> bool {
+    path.components().any(|component| {
+        matches!(component, Component::Normal(name) if name == ".obsidian" || name == ".git")
+    })
 }
 
-impl From<&Metadata> for FileState {
-    fn from(info: &Metadata) -> Self {
-        Self {
-            device: info.dev(),
-            inode: info.ino(),
-            modified: (info.mtime(), info.mtime_nsec()),
-            changed: (info.ctime(), info.ctime_nsec()),
-            size: info.size(),
-        }
-    }
+#[derive(Clone, Copy)]
+pub(super) enum TreeMode {
+    Scan,
+    Seed,
 }
 
-pub(super) fn directory_state(root: &Path, directory: &Path) -> io::Result<FileState> {
-    if !directory.starts_with(root) || directory.canonicalize()? != directory {
-        return Err(invalid(directory, "Directory changed or escapes the vault"));
-    }
-    let info = directory.symlink_metadata()?;
-    if !info.is_dir() {
-        return Err(invalid(directory, "Expected a vault directory"));
-    }
-    access(directory, Access::READ_OK | Access::EXEC_OK)?;
-    Ok(FileState::from(&info))
-}
-
-pub(super) fn root_available(root: &Path) -> bool {
-    directory_state(root, root).is_ok() && fs::read_dir(root).is_ok()
-}
-
-/// Walk the same strict Markdown tree for scanning and seeding. The visitor can
-/// write captures incrementally inside a savepoint or retain them for seeding.
+/// Discover eligible Markdown and keep directory state for the final stability check.
 pub(super) fn walk_tree<E: From<io::Error>>(
     root: &Path,
-    operation: &str,
+    mode: TreeMode,
     mut visit: impl FnMut(&Path, &str) -> Result<(), E>,
 ) -> Result<Vec<(PathBuf, FileState)>, E> {
+    let operation = match mode {
+        TreeMode::Scan => "Scan",
+        TreeMode::Seed => "Seed",
+    };
     let mut directories = vec![root.to_owned()];
     let mut inventory = Vec::new();
     let mut count = 0;
@@ -91,6 +73,11 @@ pub(super) fn walk_tree<E: From<io::Error>>(
                 .into());
             }
             let kind = entry.file_type()?;
+            if matches!(mode, TreeMode::Scan)
+                && (kind.is_symlink() || excluded(Path::new(&entry.file_name())))
+            {
+                continue;
+            }
             if kind.is_symlink() {
                 return Err(invalid(
                     &path,
@@ -105,7 +92,7 @@ pub(super) fn walk_tree<E: From<io::Error>>(
                     .strip_prefix(root)
                     .map_err(|_| invalid(&path, "Source path escapes the vault"))?;
                 visit(&path, validate_relative(relative)?)?;
-            } else {
+            } else if matches!(mode, TreeMode::Seed) {
                 return Err(invalid(
                     &path,
                     &format!("{operation} file leaves must be regular .md files"),
@@ -118,6 +105,7 @@ pub(super) fn walk_tree<E: From<io::Error>>(
     Ok(inventory)
 }
 
+/// Detect directory changes that invalidate the scan inventory.
 pub(super) fn verify_inventory(root: &Path, inventory: &[(PathBuf, FileState)]) -> io::Result<()> {
     for (directory, previous) in inventory {
         if directory_state(root, directory)? != *previous {
@@ -177,6 +165,7 @@ pub(super) fn read_source(root: &Path, path: &Path) -> io::Result<String> {
     String::from_utf8(raw).map_err(|_| invalid(path, "Source note must contain valid UTF-8"))
 }
 
+/// Check a relative path for absence without following symlinks.
 pub(super) fn is_absent(root: &Path, relative: &Path) -> io::Result<bool> {
     validate_relative(relative)?;
     if !root.symlink_metadata()?.is_dir() {
@@ -205,11 +194,4 @@ pub(super) fn is_absent(root: &Path, relative: &Path) -> io::Result<bool> {
         }
     }
     unreachable!("a validated relative source path has a component")
-}
-
-pub(super) fn invalid(path: &Path, message: &str) -> io::Error {
-    io::Error::new(
-        ErrorKind::InvalidData,
-        format!("{message}: {}", path.display()),
-    )
 }

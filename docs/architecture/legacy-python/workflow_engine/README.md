@@ -8,4 +8,4 @@ Keep workflow execution behavior here; definitions and portable agent instructio
 
 No workflow runner, execution-history schema, or CLI commands are implemented yet.
 
-See [core infrastructure](../../../../docs/architecture/core.md) for the current package and CLI.
+See [core infrastructure](../../core.md) for the current package and CLI.

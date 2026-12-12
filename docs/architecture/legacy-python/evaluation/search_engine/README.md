@@ -260,7 +260,7 @@ automated test infrastructure and runs no evaluation.
   external-content synchronization, BM25, snippets, and rebuilding indexes.
 - [Evaluation component](../README.md): each component owns its evaluation design,
   fixtures, and eventual runner under `hippo.evaluation`.
-- [Core specification](../../../../../docs/specs/02-core-application-structure.md): shared
+- [Core specification](../../../../specs/02-core-application-structure.md): shared
   knowledge behavior belongs in the Python core; derived storage is rebuildable.
 
 The broader Obsidian specification, `051 - Agent evaluation`, calls for narrow

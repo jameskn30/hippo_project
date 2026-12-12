@@ -15,6 +15,14 @@ just core-build
 
 `just lint` checks formatting and runs Clippy. `just core-build` runs Cargo with `--release --locked`, which builds an optimized executable and requires the dependency versions in `Cargo.lock`. The local build targets the machine it runs on. [Justfile](../../Justfile) · [Cargo build reference](https://doc.rust-lang.org/cargo/commands/cargo-build.html)
 
+## Version format
+
+`hippo --version` and `hippo -V` print `v<sem-ver>-<commit-hash>`, such as
+`v0.1.0-79abeeb4`. Cargo takes the package version from
+[Cargo.toml](../../core/Cargo.toml) and [build.rs](../../core/build.rs) embeds
+the short Git HEAD hash at build time. Rebuild after Git HEAD changes. A build
+without Git metadata uses `unknown` for the hash.
+
 ## GitHub Actions release pipeline
 
 Hippo's existing CI checks formatting, runs Clippy, and runs the Rust tests on Linux for pull requests and pushes to `main`. A separate release workflow can use the following steps. [Hippo CI workflow](../../.github/workflows/ci.yml) · [GitHub's Rust workflow guide](https://docs.github.com/en/actions/tutorials/build-and-test-code/rust)

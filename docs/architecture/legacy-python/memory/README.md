@@ -8,4 +8,4 @@ Build on shared note and graph operations rather than introducing another note-i
 
 This placeholder does not create a database, background service, or memory API.
 
-See [core infrastructure](../../../../docs/architecture/core.md) for the current package and CLI.
+See [core infrastructure](../../core.md) for the current package and CLI.
