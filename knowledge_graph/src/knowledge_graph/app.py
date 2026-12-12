@@ -1,21 +1,16 @@
 from asyncio import Lock, to_thread
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import datetime
 from hashlib import sha256
 from os import environ
 from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Request
-from graphiti_core import Graphiti
-from graphiti_core.cross_encoder.openai_reranker_client import OpenAIRerankerClient
-from graphiti_core.embedder.openai import OpenAIEmbedder, OpenAIEmbedderConfig
-from graphiti_core.llm_client import LLMConfig
-from graphiti_core.llm_client.openai_generic_client import OpenAIGenericClient
-from graphiti_core.nodes import EpisodeType, EpisodicNode
-from graphiti_core.search.search_config_recipes import EDGE_HYBRID_SEARCH_RRF
+from fastapi import FastAPI, Request
+from neo4j import AsyncGraphDatabase
 from pydantic import BaseModel, Field, StringConstraints
 
-from .entities import Mention, extract_mentions
+from . import store
+from .entities import Mention, extract_graph, extract_mentions
 
 GroupId = Annotated[str, StringConstraints(pattern=r"^hippo-[0-9a-f]{64}$")]
 
@@ -54,40 +49,13 @@ class Fact(BaseModel):
     sources: list[Source]
 
 
-def create_graph() -> Graphiti:
-    url = environ["OLLAMA_URL"]
-    model = environ["OLLAMA_CHAT_MODEL"]
-    # The OpenAI-compatible client expects a key argument. Local Ollama ignores it.
-    llm = LLMConfig(
-        api_key="ollama", base_url=url, model=model, small_model=model, temperature=0
-    )
-    embeddings = OpenAIEmbedderConfig(
-        api_key="ollama",
-        base_url=url,
-        embedding_model=environ["OLLAMA_EMBED_MODEL"],
-        embedding_dim=768,
-    )
-    return Graphiti(
-        environ["NEO4J_URI"],
-        llm_client=OpenAIGenericClient(llm),
-        embedder=OpenAIEmbedder(embeddings),
-        cross_encoder=OpenAIRerankerClient(llm),
-    )
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # The Neo4j driver schedules index creation if built on a running event loop.
-    graph = await to_thread(create_graph)
-    try:
-        await graph.build_indices_and_constraints()
-        app.state.graph = graph
-        # Keep the lookup and write together in this single-worker sidecar.
-        app.state.ingest_lock = Lock()
-        app.state.entity_lock = Lock()
+    async with AsyncGraphDatabase.driver(environ["NEO4J_URI"]) as driver:
+        await store.initialize(driver)
+        app.state.driver = driver
+        app.state.model_lock = Lock()
         yield
-    finally:
-        await graph.close()
 
 
 app = FastAPI(lifespan=lifespan)
@@ -95,83 +63,52 @@ app = FastAPI(lifespan=lifespan)
 
 @app.get("/health")
 async def health(request: Request):
-    graph = request.app.state.graph
-    await graph.driver.execute_query("RETURN 1")
-    client = graph.llm_client.client.with_options(timeout=2, max_retries=0)
-    models = await client.models.list()
-    required = {environ["OLLAMA_CHAT_MODEL"], environ["OLLAMA_EMBED_MODEL"]}
-    if not required.issubset(model.id for model in models.data):
-        raise HTTPException(status_code=503, detail="Ollama models are missing")
+    await request.app.state.driver.verify_connectivity()
     return {"status": "ready"}
 
 
 @app.post("/ingest")
 async def ingest(payload: Ingest, request: Request) -> EpisodeReceipt:
-    graph: Graphiti = request.app.state.graph
+    driver = request.app.state.driver
     source = payload.source
     digest = sha256(payload.content.encode()).hexdigest()
     name = f"note-{source.note_id}-revision-{source.revision}-{digest}"
 
-    async with request.app.state.ingest_lock:
-        existing = await graph.driver.execute_query(
-            """
-            MATCH (episode:Episodic {group_id: $group_id, name: $name})
-            RETURN episode.uuid AS uuid LIMIT 1
-            """,
-            params={"group_id": payload.group_id, "name": name},
-        )
-        if existing.records:
-            return EpisodeReceipt(
-                episode_id=existing.records[0]["uuid"], already_ingested=True
-            )
+    async with request.app.state.model_lock:
+        existing = await store.find_capture(driver, payload.group_id, name)
+        if existing is not None:
+            return EpisodeReceipt(episode_id=existing, already_ingested=True)
 
-        result = await graph.add_episode(
-            name=name,
-            episode_body=payload.content,
-            source_description=source.model_dump_json(),
-            reference_time=datetime.now(UTC),
-            source=EpisodeType.text,
+        entities, facts = await to_thread(extract_graph, payload.content)
+        episode_id, already_ingested = await store.save_capture(
+            driver,
             group_id=payload.group_id,
+            name=name,
+            content=payload.content,
+            source=source.model_dump_json(),
+            entities=entities,
+            facts=facts,
         )
-        return EpisodeReceipt(episode_id=result.episode.uuid, already_ingested=False)
+        return EpisodeReceipt(episode_id=episode_id, already_ingested=already_ingested)
 
 
 @app.post("/entities")
 async def extract_entities(payload: EntityInput, request: Request) -> list[Mention]:
-    async with request.app.state.entity_lock:
+    async with request.app.state.model_lock:
         return await to_thread(extract_mentions, payload.content)
 
 
 @app.post("/search")
 async def search(payload: Search, request: Request) -> list[Fact]:
-    graph: Graphiti = request.app.state.graph
-    config = EDGE_HYBRID_SEARCH_RRF.model_copy(update={"limit": payload.limit})
-    result = await graph.search_(
-        payload.query, config=config, group_ids=[payload.group_id]
+    rows = await store.search_facts(
+        request.app.state.driver, payload.group_id, payload.query, payload.limit
     )
-    edges = result.edges
-    episode_ids = {episode_id for edge in edges for episode_id in edge.episodes}
-    episodes = (
-        await EpisodicNode.get_by_uuids(
-            graph.driver, list(episode_ids), group_id=payload.group_id
-        )
-        if episode_ids
-        else []
-    )
-    sources = {
-        episode.uuid: Source.model_validate_json(episode.source_description)
-        for episode in episodes
-    }
     return [
         Fact(
-            text=edge.fact,
-            valid_at=edge.valid_at,
-            invalid_at=edge.invalid_at,
-            sources=[
-                sources[episode_id]
-                for episode_id in edge.episodes
-                if episode_id in sources
-            ],
+            text=row["text"],
+            valid_at=row["valid_at"],
+            invalid_at=row["invalid_at"],
+            sources=[Source.model_validate_json(source) for source in row["sources"]],
         )
-        for edge in edges
+        for row in rows
     ]
