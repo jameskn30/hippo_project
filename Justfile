@@ -65,6 +65,11 @@ core-help:
 core-build:
     cargo build --manifest-path core/Cargo.toml --release --locked
 
+# Example: just core-install
+# Build and install hippo in Cargo's binary directory.
+core-install:
+    cargo install --path core --locked --bin hippo
+
 # Examples:
 #   just data-migrate install
 #   just data-migrate check --env-file .env.migrations
