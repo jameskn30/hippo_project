@@ -1,7 +1,13 @@
-use std::{path::PathBuf, process::ExitCode};
+use std::{
+    io::{self, Write},
+    path::PathBuf,
+    process::ExitCode,
+    time::Duration,
+};
 
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand, value_parser};
+use indicatif::{ProgressBar, ProgressDrawTarget, ProgressStyle};
 use rusqlite::Connection;
 
 use crate::{config, vault};
@@ -68,7 +74,13 @@ impl GraphArgs {
                 let note_id = note_id.context("Provide a note ID or --vault")?;
                 let note = vault::read_capture(&db, note_id)?;
                 let vault = vault::get_vault(&db, note.vault_id)?;
+                let progress = ingest_progress(None)?;
+                show_progress(
+                    &progress,
+                    format!("Ingesting note {} revision {}", note.id, note.revision),
+                );
                 let receipt = graph.ingest(catalog, &vault, &note)?;
+                progress.finish_and_clear();
                 let action = if receipt.already_ingested {
                     "Already ingested"
                 } else {
@@ -104,6 +116,8 @@ impl GraphArgs {
 
 fn ingest_vault(graph: &Client, db: &Connection, catalog: &str, vault_id: i64) -> Result<()> {
     let vault = vault::get_vault(db, vault_id)?;
+    let mut total = vault::active_note_count(db, vault_id)?;
+    let progress = ingest_progress(Some(total))?;
     let mut cursor = 0;
     let mut ingested = 0;
     let mut reused = 0;
@@ -115,6 +129,18 @@ fn ingest_vault(graph: &Client, db: &Connection, catalog: &str, vault_id: i64) -
         }
         for status in notes {
             let note = vault::read_capture(db, status.id)?;
+            let current = ingested + reused + 1;
+            if current > total {
+                total = current;
+                progress.set_length(total);
+            }
+            show_progress(
+                &progress,
+                format!(
+                    "Vault {vault_id} · {current}/{total} · ingesting note {} revision {}",
+                    note.id, note.revision
+                ),
+            );
             let receipt = graph.ingest(catalog, &vault, &note).with_context(|| {
                 format!(
                     "Ingest note {} revision {} from vault {vault_id}",
@@ -126,10 +152,34 @@ fn ingest_vault(graph: &Client, db: &Connection, catalog: &str, vault_id: i64) -
             } else {
                 ingested += 1;
             }
+            progress.inc(1);
             cursor = status.id;
         }
     }
 
+    progress.finish_and_clear();
     println!("Vault {vault_id}: {ingested} ingested, {reused} already ingested.");
     Ok(())
+}
+
+fn ingest_progress(total: Option<u64>) -> Result<ProgressBar> {
+    let template = if total.is_some() {
+        "{spinner} [{elapsed_precise}] [{bar:16}] {msg}"
+    } else {
+        "{spinner} [{elapsed_precise}] {msg}"
+    };
+    let progress = ProgressBar::with_draw_target(total, ProgressDrawTarget::stderr())
+        .with_style(ProgressStyle::with_template(template)?);
+    if !progress.is_hidden() {
+        progress.enable_steady_tick(Duration::from_millis(100));
+    }
+    Ok(progress)
+}
+
+fn show_progress(progress: &ProgressBar, message: String) {
+    if progress.is_hidden() {
+        let _ = writeln!(io::stderr(), "{message}");
+    } else {
+        progress.set_message(message);
+    }
 }

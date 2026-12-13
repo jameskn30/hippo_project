@@ -8,6 +8,11 @@ ENTITY_LABELS = {
     "project": "The name of a project or initiative, such as Hippo.",
     "component": "A named module, subsystem, or feature within a project, such as Vault Scanner.",
     "tool": "A named developer tool, library, framework, or database, such as Neo4j.",
+    "organization": "A named company, institution, nonprofit, agency, or research group.",
+    "place": "A named geographical place, such as Montreal, Canada, or the Pacific Ocean.",
+    "event": "A specific named event, such as a conference, summit, or historical event.",
+    "natural_system": "A distinct natural system on Earth, such as the atmosphere, oceans, or the water cycle.",
+    "natural_process": "A named physical, chemical, or biological process, such as evaporation, photosynthesis, or subduction.",
 }
 
 # Map the model's relation labels to the phrases stored in the graph.
@@ -20,6 +25,11 @@ RELATIONS = {
         "depends on",
     ),
     "contains": ("project", "component", "contains"),
+    "works_for": ("person", "organization", "works for"),
+    "located_in": (("organization", "event"), "place", "is located in"),
+    "developed": (("person", "organization"), ("project", "tool"), "developed"),
+    "part_of": ("natural_process", "natural_system", "is part of"),
+    "causes": ("natural_process", "natural_process", "causes"),
 }
 
 
@@ -64,9 +74,9 @@ def extract_mentions(content: str) -> list[Mention]:
 
 @cache
 def graph_model():
-    from gliner2.joint_ie import JointIE
+    from gliner2.joint_ie import JointIEEngine
 
-    model = JointIE(entity_model())
+    model = JointIEEngine(entity_model())
     schema = model.create_schema().entities(ENTITY_LABELS)
     for name, (head, tail, _) in RELATIONS.items():
         schema.relation(name, head, tail, threshold=0.5, candidate_threshold=0.25)

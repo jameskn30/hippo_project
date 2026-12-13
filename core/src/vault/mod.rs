@@ -14,6 +14,7 @@ mod vault_watch;
 mod watch_events;
 
 pub use crate::common::database::{RefreshLockMode, lock_refresh};
+pub(crate) use note_repository::active_note_count;
 pub use note_repository::{
     NoteCapture, NoteStatus, SearchResult, Vault, get_vault, list, note_page, note_status,
     open_database, read, read_capture, search,

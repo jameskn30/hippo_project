@@ -313,6 +313,17 @@ pub fn note_status(db: &Connection, id: i64) -> Result<NoteStatus> {
     .with_context(|| format!("Note {id} is missing or deleted"))
 }
 
+pub(crate) fn active_note_count(db: &Connection, vault_id: i64) -> Result<u64> {
+    let count: i64 = db
+        .query_row(
+            "SELECT count(*) FROM note WHERE vault_id = ? AND deleted_at IS NULL",
+            [vault_id],
+            |row| row.get(0),
+        )
+        .context("Count active vault notes")?;
+    u64::try_from(count).context("Convert active vault note count")
+}
+
 pub fn note_page(
     db: &Connection,
     vault_id: i64,

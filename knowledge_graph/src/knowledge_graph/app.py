@@ -1,24 +1,21 @@
 from asyncio import Lock, to_thread
-from contextlib import asynccontextmanager
-from datetime import datetime
+from contextlib import AsyncExitStack, asynccontextmanager
 from hashlib import sha256
-from os import environ
 from typing import Annotated
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
+from httpx import TimeoutException
 from neo4j import AsyncGraphDatabase
+from openai import APITimeoutError
 from pydantic import BaseModel, Field, StringConstraints
 
 from . import store
+from .config import Settings
 from .entities import Mention, extract_graph, extract_mentions
+from .graphiti_backend import open_graphiti
+from .models import Fact, Source
 
 GroupId = Annotated[str, StringConstraints(pattern=r"^hippo-[0-9a-f]{64}$")]
-
-
-class Source(BaseModel):
-    note_id: int = Field(gt=0)
-    revision: int = Field(gt=0)
-    path: str = Field(min_length=1)
 
 
 class Ingest(BaseModel):
@@ -42,19 +39,22 @@ class EntityInput(BaseModel):
     content: str
 
 
-class Fact(BaseModel):
-    text: str
-    valid_at: datetime | None
-    invalid_at: datetime | None
-    sources: list[Source]
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    async with AsyncGraphDatabase.driver(environ["NEO4J_URI"]) as driver:
-        await store.initialize(driver)
+    settings = Settings()
+    async with AsyncExitStack() as stack:
+        graphiti = None
+        if settings.hippo_graph_provider == "gliner":
+            driver = await stack.enter_async_context(
+                AsyncGraphDatabase.driver(settings.neo4j_uri)
+            )
+            await store.initialize(driver)
+        else:
+            graphiti = await stack.enter_async_context(open_graphiti(settings))
+            driver = graphiti.neo4j
         app.state.driver = driver
         app.state.model_lock = Lock()
+        app.state.graphiti = graphiti
         yield
 
 
@@ -73,16 +73,30 @@ async def ingest(payload: Ingest, request: Request) -> EpisodeReceipt:
     source = payload.source
     digest = sha256(payload.content.encode()).hexdigest()
     name = f"note-{source.note_id}-revision-{source.revision}-{digest}"
+    graphiti = request.app.state.graphiti
+    group_id = graphiti.group_id(payload.group_id) if graphiti else payload.group_id
 
     async with request.app.state.model_lock:
-        existing = await store.find_capture(driver, payload.group_id, name)
+        existing = await store.find_capture(driver, group_id, name)
         if existing is not None:
             return EpisodeReceipt(episode_id=existing, already_ingested=True)
+
+        if graphiti:
+            try:
+                episode_id = await graphiti.ingest(
+                    group_id, name, payload.content, source
+                )
+            except (APITimeoutError, TimeoutException) as error:
+                raise HTTPException(
+                    status_code=504,
+                    detail="The graph model timed out during ingestion.",
+                ) from error
+            return EpisodeReceipt(episode_id=episode_id, already_ingested=False)
 
         entities, facts = await to_thread(extract_graph, payload.content)
         episode_id, already_ingested = await store.save_capture(
             driver,
-            group_id=payload.group_id,
+            group_id=group_id,
             name=name,
             content=payload.content,
             source=source.model_dump_json(),
@@ -100,6 +114,12 @@ async def extract_entities(payload: EntityInput, request: Request) -> list[Menti
 
 @app.post("/search")
 async def search(payload: Search, request: Request) -> list[Fact]:
+    graphiti = request.app.state.graphiti
+    if graphiti:
+        return await graphiti.search(
+            graphiti.group_id(payload.group_id), payload.query, payload.limit
+        )
+
     rows = await store.search_facts(
         request.app.state.driver, payload.group_id, payload.query, payload.limit
     )
