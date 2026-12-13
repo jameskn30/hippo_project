@@ -29,10 +29,18 @@ class EpisodeReceipt(BaseModel):
     already_ingested: bool
 
 
-class Search(BaseModel):
-    group_id: GroupId
+class SearchQuery(BaseModel):
     query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     limit: int = Field(ge=1, le=100)
+
+
+class VaultSearch(SearchQuery):
+    group_id: GroupId
+
+
+class ScopedSearch(SearchQuery):
+    group_ids: list[GroupId] = Field(min_length=1)
+    note_id: int | None = Field(default=None, gt=0)
 
 
 class EntityInput(BaseModel):
@@ -113,15 +121,26 @@ async def extract_entities(payload: EntityInput, request: Request) -> list[Menti
 
 
 @app.post("/search")
-async def search(payload: Search, request: Request) -> list[Fact]:
+async def search(payload: VaultSearch | ScopedSearch, request: Request) -> list[Fact]:
+    if isinstance(payload, VaultSearch):
+        group_ids = [payload.group_id]
+        note_prefix = None
+    else:
+        group_ids = payload.group_ids
+        note_prefix = (
+            f"note-{payload.note_id}-revision-" if payload.note_id is not None else None
+        )
     graphiti = request.app.state.graphiti
     if graphiti:
         return await graphiti.search(
-            graphiti.group_id(payload.group_id), payload.query, payload.limit
+            [graphiti.group_id(group_id) for group_id in group_ids],
+            payload.query,
+            payload.limit,
+            note_prefix,
         )
 
     rows = await store.search_facts(
-        request.app.state.driver, payload.group_id, payload.query, payload.limit
+        request.app.state.driver, group_ids, payload.query, payload.limit, note_prefix
     )
     return [
         Fact(

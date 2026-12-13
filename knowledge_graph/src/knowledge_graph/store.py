@@ -83,28 +83,40 @@ async def save_capture(
 
 
 async def search_facts(
-    driver: AsyncDriver, group_id: str, query: str, limit: int
+    driver: AsyncDriver,
+    group_ids: list[str],
+    query: str,
+    limit: int,
+    note_prefix: str | None,
 ) -> list[Record]:
     terms = {term.casefold() for term in re.findall(r"\w+", query)}
     if not terms:
         return []
     words = " OR ".join(f'fact:"{word}"' for word in sorted(terms))
+    groups = " OR ".join(f'"{group_id}"' for group_id in group_ids)
     result = await driver.execute_query(
         """
+        OPTIONAL MATCH (note:Episodic)
+        WHERE $note_prefix IS NOT NULL
+          AND note.group_id IN $group_ids AND note.name STARTS WITH $note_prefix
+        WITH collect(note.uuid) AS note_episodes
         CALL db.index.fulltext.queryRelationships('edge_name_and_fact', $query)
         YIELD relationship AS edge, score
-        WHERE edge.group_id = $group_id
+        WHERE edge.group_id IN $group_ids
+          AND ($note_prefix IS NULL OR any(uuid IN edge.episodes WHERE uuid IN note_episodes))
         WITH edge, score ORDER BY score DESC, edge.uuid LIMIT $limit
-        OPTIONAL MATCH (episode:Episodic {group_id: $group_id})
+        OPTIONAL MATCH (episode:Episodic {group_id: edge.group_id})
         WHERE episode.uuid IN edge.episodes
+          AND ($note_prefix IS NULL OR episode.name STARTS WITH $note_prefix)
         WITH edge, score, collect(episode.source_description) AS sources
         RETURN edge.fact AS text, toString(edge.valid_at) AS valid_at,
                toString(edge.invalid_at) AS invalid_at, sources
         ORDER BY score DESC, edge.uuid
         """,
-        query=f'group_id:"{group_id}" AND ({words})',
-        group_id=group_id,
+        query=f"group_id:({groups}) AND ({words})",
+        group_ids=group_ids,
         limit=limit,
+        note_prefix=note_prefix,
         database_="neo4j",
     )
     return result.records

@@ -27,24 +27,35 @@ pub struct GraphArgs {
 enum GraphCommand {
     /// Check whether the graph service is ready.
     Status,
-    /// Ingest one captured note or every active capture in a vault.
+    /// Ingest one captured note, a vault, or all registered vaults by default.
     Ingest {
-        #[arg(value_parser = value_parser!(i64).range(1..), required_unless_present = "vault_id", conflicts_with = "vault_id")]
+        /// Ingest the current capture for this note ID.
+        #[arg(long = "note", value_name = "NOTE_ID", value_parser = value_parser!(i64).range(1..), conflicts_with = "vault_id")]
         note_id: Option<i64>,
         /// Ingest the current captures for this vault ID.
         #[arg(long = "vault", value_name = "VAULT_ID", value_parser = value_parser!(i64).range(1..))]
         vault_id: Option<i64>,
+        #[arg(hide = true, value_name = "NOTE_ID", value_parser = value_parser!(i64).range(1..), conflicts_with_all = ["note_id", "vault_id"])]
+        legacy_note_id: Option<i64>,
     },
     /// Extract entity mentions from a captured note with GLiNER.
     Entities {
         #[arg(value_parser = value_parser!(i64).range(1..))]
         note_id: i64,
     },
-    /// Search one vault's graph and print facts with source notes as JSON.
+    /// Search graph facts for a note, a vault, or all registered vaults by default.
     Search {
-        #[arg(value_parser = value_parser!(i64).range(1..))]
-        vault_id: i64,
+        /// Search facts sourced from this note ID.
+        #[arg(long = "note", value_name = "NOTE_ID", value_parser = value_parser!(i64).range(1..), conflicts_with = "vault_id")]
+        note_id: Option<i64>,
+        /// Search facts from this vault ID.
+        #[arg(long = "vault", value_name = "VAULT_ID", value_parser = value_parser!(i64).range(1..))]
+        vault_id: Option<i64>,
+        /// Quote queries that contain spaces.
         query: String,
+        #[arg(hide = true, conflicts_with_all = ["note_id", "vault_id"])]
+        legacy_query: Option<String>,
+        /// Maximum number of facts across the selected scope.
         #[arg(long, default_value_t = 10, value_parser = value_parser!(i64).range(1..=100))]
         limit: i64,
     },
@@ -69,12 +80,21 @@ impl GraphArgs {
             GraphCommand::Ingest {
                 vault_id: Some(vault_id),
                 ..
-            } => ingest_vault(&graph, &db, catalog, vault_id)?,
-            GraphCommand::Ingest { note_id, .. } => {
-                let note_id = note_id.context("Provide a note ID or --vault")?;
+            } => {
+                let vault = vault::get_vault(&db, vault_id)?;
+                ingest_vault(&graph, &db, catalog, &vault)?;
+            }
+            GraphCommand::Ingest {
+                note_id: Some(note_id),
+                ..
+            }
+            | GraphCommand::Ingest {
+                legacy_note_id: Some(note_id),
+                ..
+            } => {
                 let note = vault::read_capture(&db, note_id)?;
                 let vault = vault::get_vault(&db, note.vault_id)?;
-                let progress = ingest_progress(None)?;
+                let progress = graph_progress(None)?;
                 show_progress(
                     &progress,
                     format!("Ingesting note {} revision {}", note.id, note.revision),
@@ -91,13 +111,51 @@ impl GraphArgs {
                     note.id, note.revision, receipt.episode_id
                 );
             }
+            GraphCommand::Ingest { .. } => {
+                let vaults = vault::list(&db)?;
+                if vaults.is_empty() {
+                    println!("No vaults registered.");
+                }
+                for vault in &vaults {
+                    ingest_vault(&graph, &db, catalog, vault)?;
+                }
+            }
             GraphCommand::Search {
-                vault_id,
+                note_id,
+                mut vault_id,
                 query,
+                legacy_query,
                 limit,
             } => {
-                let vault = vault::get_vault(&db, vault_id)?;
-                let facts = graph.search(catalog, &vault, &query, limit)?;
+                let query = if let Some(legacy_query) = legacy_query {
+                    vault_id = Some(query.parse::<i64>().ok().filter(|id| *id > 0).context(
+                        "Expected a positive vault ID before the query or a single quoted query",
+                    )?);
+                    legacy_query
+                } else {
+                    query
+                };
+                let (vaults, message) = match (note_id, vault_id) {
+                    (Some(note_id), _) => {
+                        let note = vault::note_status(&db, note_id)?;
+                        let vault = vault::get_vault(&db, note.vault_id)?;
+                        (vec![vault], format!("Searching graph for note {note_id}"))
+                    }
+                    (None, Some(vault_id)) => {
+                        let vault = vault::get_vault(&db, vault_id)?;
+                        (vec![vault], format!("Searching graph in vault {vault_id}"))
+                    }
+                    (None, None) => {
+                        let vaults = vault::list(&db)?;
+                        let message =
+                            format!("Searching graph across {} registered vaults", vaults.len());
+                        (vaults, message)
+                    }
+                };
+                let progress = graph_progress(None)?;
+                show_progress(&progress, message);
+                let facts = graph.search_scope(catalog, &vaults, note_id, &query, limit)?;
+                progress.finish_and_clear();
                 println!("{}", serde_json::to_string_pretty(&facts)?);
             }
             GraphCommand::Entities { note_id } => {
@@ -114,10 +172,15 @@ impl GraphArgs {
     }
 }
 
-fn ingest_vault(graph: &Client, db: &Connection, catalog: &str, vault_id: i64) -> Result<()> {
-    let vault = vault::get_vault(db, vault_id)?;
+fn ingest_vault(
+    graph: &Client,
+    db: &Connection,
+    catalog: &str,
+    vault: &vault::Vault,
+) -> Result<()> {
+    let vault_id = vault.id;
     let mut total = vault::active_note_count(db, vault_id)?;
-    let progress = ingest_progress(Some(total))?;
+    let progress = graph_progress(Some(total))?;
     let mut cursor = 0;
     let mut ingested = 0;
     let mut reused = 0;
@@ -141,7 +204,7 @@ fn ingest_vault(graph: &Client, db: &Connection, catalog: &str, vault_id: i64) -
                     note.id, note.revision
                 ),
             );
-            let receipt = graph.ingest(catalog, &vault, &note).with_context(|| {
+            let receipt = graph.ingest(catalog, vault, &note).with_context(|| {
                 format!(
                     "Ingest note {} revision {} from vault {vault_id}",
                     note.id, note.revision
@@ -162,7 +225,7 @@ fn ingest_vault(graph: &Client, db: &Connection, catalog: &str, vault_id: i64) -
     Ok(())
 }
 
-fn ingest_progress(total: Option<u64>) -> Result<ProgressBar> {
+fn graph_progress(total: Option<u64>) -> Result<ProgressBar> {
     let template = if total.is_some() {
         "{spinner} [{elapsed_precise}] [{bar:16}] {msg}"
     } else {
