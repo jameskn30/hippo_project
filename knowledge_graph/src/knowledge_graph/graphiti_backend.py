@@ -23,6 +23,7 @@ from graphiti_core.llm_client.openai_generic_client import OpenAIGenericClient
 from graphiti_core.nodes import EpisodeType, EpisodicNode
 from graphiti_core.search.search_config_recipes import EDGE_HYBRID_SEARCH_RRF
 from httpx import AsyncClient, Request
+from neo4j import AsyncDriver
 from openai import AsyncOpenAI, NotFoundError
 
 from .config import Settings
@@ -52,9 +53,37 @@ async def _ensure_ollama_model(client: AsyncOpenAI, model: str) -> None:
             response.raise_for_status()
 
 
+async def _open_opencode(
+    stack: AsyncExitStack, key: str
+) -> tuple[AsyncOpenAI, PromptRoutes]:
+    http = AsyncClient(timeout=30, event_hooks={"request": [_set_go_session]})
+    client = await stack.enter_async_context(
+        AsyncOpenAI(
+            base_url=GO_URL,
+            api_key=key,
+            timeout=30,
+            http_client=http,
+            default_headers={"User-Agent": "hippo-knowledge-graph/0.1.0"},
+        )
+    )
+    decisions = LLMTransport(
+        OpenAIDecisionsClient(
+            config=LLMConfig(api_key=key, model=GO_DECISION, base_url=GO_URL),
+            http_client=http,
+            timeout_seconds=30,
+            max_retries=2,
+        )
+    ).model(GO_DECISION, prompt_overrides=openai_decisions_prompt_overrides())
+    return client, PromptRoutes(
+        dedupe_nodes=PromptRoutes.DedupeNodes(nodes=decisions),
+        dedupe_edges=PromptRoutes.DedupeEdges(resolve_edge=decisions),
+    )
+
+
 @dataclass
 class GraphitiBackend:
     graph: Graphiti
+    neo4j: AsyncDriver
     provider: str
     embedding_model: str
 
@@ -86,8 +115,12 @@ class GraphitiBackend:
         episode_ids = {
             episode_id for edge in results.edges for episode_id in edge.episodes
         }
-        episodes = await EpisodicNode.get_by_uuids(
-            self.graph.driver, sorted(episode_ids), group_id=group_id
+        episodes = (
+            await EpisodicNode.get_by_uuids(
+                self.graph.driver, sorted(episode_ids), group_id=group_id
+            )
+            if episode_ids
+            else []
         )
         sources = {
             episode.uuid: Source.model_validate_json(episode.source_description)
@@ -110,50 +143,23 @@ class GraphitiBackend:
 
 @asynccontextmanager
 async def open_graphiti(settings: Settings) -> AsyncIterator[GraphitiBackend]:
-    go_key = (
-        settings.opencode_api_key.get_secret_value().strip()
-        if settings.graph_provider == "opencode-go" and settings.opencode_api_key
-        else ""
-    )
-    go_model = settings.opencode_model if go_key else None
-    generation_model = go_model or settings.ollama_model
+    go_key = settings.opencode_key
+    go_model = settings.hippo_opencode_model if go_key else None
+    generation_model = go_model or settings.hippo_ollama_model
     local_embeddings = settings.resolved_embedding_provider == "ollama"
-    embed_model = settings.ollama_embedding_model if local_embeddings else GO_EMBEDDING
+    embed_model = (
+        settings.hippo_ollama_embedding_model if local_embeddings else GO_EMBEDDING
+    )
     async with AsyncExitStack() as stack:
         go_client: AsyncOpenAI | None = None
         routes = None
         if go_key:
-            http_client = AsyncClient(
-                timeout=30, event_hooks={"request": [_set_go_session]}
-            )
-            go_client = await stack.enter_async_context(
-                AsyncOpenAI(
-                    base_url=GO_URL,
-                    api_key=go_key,
-                    timeout=30,
-                    http_client=http_client,
-                    default_headers={"User-Agent": "hippo-knowledge-graph/0.1.0"},
-                )
-            )
-            decisions = LLMTransport(
-                OpenAIDecisionsClient(
-                    config=LLMConfig(
-                        api_key=go_key, model=GO_DECISION, base_url=GO_URL
-                    ),
-                    http_client=http_client,
-                    timeout_seconds=30,
-                    max_retries=2,
-                )
-            ).model(GO_DECISION, prompt_overrides=openai_decisions_prompt_overrides())
-            routes = PromptRoutes(
-                dedupe_nodes=PromptRoutes.DedupeNodes(nodes=decisions),
-                dedupe_edges=PromptRoutes.DedupeEdges(resolve_edge=decisions),
-            )
+            go_client, routes = await _open_opencode(stack, go_key)
         ollama_client: AsyncOpenAI | None = None
         if not go_model or local_embeddings:
             ollama_client = await stack.enter_async_context(
                 AsyncOpenAI(
-                    base_url=settings.ollama_url,
+                    base_url=settings.hippo_ollama_url,
                     api_key="ollama",
                     timeout=settings.llm_inference_timeout,
                 )
@@ -205,4 +211,7 @@ async def open_graphiti(settings: Settings) -> AsyncIterator[GraphitiBackend]:
         )
         stack.push_async_callback(graph.close)
         await graph.build_indices_and_constraints()
-        yield GraphitiBackend(graph, settings.graph_provider, embed_model)
+        await driver.execute_query("CALL db.awaitIndexes(30)")
+        yield GraphitiBackend(
+            graph, driver.client, settings.hippo_graph_provider, embed_model
+        )

@@ -43,17 +43,18 @@ class EntityInput(BaseModel):
 async def lifespan(app: FastAPI):
     settings = Settings()
     async with AsyncExitStack() as stack:
-        driver = await stack.enter_async_context(
-            AsyncGraphDatabase.driver(settings.neo4j_uri)
-        )
-        await store.initialize(driver)
+        graphiti = None
+        if settings.hippo_graph_provider == "gliner":
+            driver = await stack.enter_async_context(
+                AsyncGraphDatabase.driver(settings.neo4j_uri)
+            )
+            await store.initialize(driver)
+        else:
+            graphiti = await stack.enter_async_context(open_graphiti(settings))
+            driver = graphiti.neo4j
         app.state.driver = driver
         app.state.model_lock = Lock()
-        app.state.graphiti = (
-            None
-            if settings.graph_provider == "gliner"
-            else await stack.enter_async_context(open_graphiti(settings))
-        )
+        app.state.graphiti = graphiti
         yield
 
 
