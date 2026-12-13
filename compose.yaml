@@ -9,6 +9,9 @@ services:
       HIPPO_GRAPH_PROVIDER: ${HIPPO_GRAPH_PROVIDER:-gliner}
       HIPPO_OLLAMA_URL: ${HIPPO_OLLAMA_URL:-http://host.docker.internal:11434/v1}
       HIPPO_OLLAMA_MODEL: ${HIPPO_OLLAMA_MODEL:-qwen3:4b-instruct-2507-q4_K_M}
+      HIPPO_OLLAMA_EMBEDDING_MODEL: ${HIPPO_OLLAMA_EMBEDDING_MODEL:-embeddinggemma-2:latest}
+      HIPPO_GRAPH_EMBEDDING_PROVIDER: ${HIPPO_GRAPH_EMBEDDING_PROVIDER:-}
+      HIPPO_OPENCODE_MODEL: ${HIPPO_OPENCODE_MODEL:-}
       OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
     volumes:
       - gliner_models:/models/huggingface
@@ -22,6 +25,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
+      start_period: 10m
 
   neo4j:
     image: neo4j:5.26

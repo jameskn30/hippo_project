@@ -19,11 +19,9 @@ Use IDs from a vault that Hippo has scanned. Pass `hippo graph --database PATH` 
 
 ## Graphiti providers
 
-Start [Ollama](https://ollama.com/download) on your host and pull the models:
+Start [Ollama](https://ollama.com/download) on your host. Hippo pulls missing local models at startup.
 
 ```sh
-ollama pull qwen3:4b-instruct-2507-q4_K_M
-ollama pull nomic-embed-text:v1.5
 HIPPO_GRAPH_PROVIDER=ollama docker compose up -d --build --wait
 ```
 
@@ -35,9 +33,13 @@ Docker Desktop connects to host Ollama at `http://host.docker.internal:11434/v1`
 | `ollama` | Graphiti with local Ollama | Ollama |
 | `opencode-go` | Graphiti with local Ollama | OpenCode Go Decisions and Embeddings |
 
-To enable Go, set `HIPPO_GRAPH_PROVIDER=opencode-go` and `OPENCODE_API_KEY` in your Git-ignored `.env`, then rerun Compose. This mode sends entity and fact text, resolution context, and search queries to OpenCode Go. Go supports those graph workloads through its Decisions and Embeddings APIs. [OpenCode Go usage](https://opencode.ai/docs/console/go/#where-can-i-use-it)
+To enable Go, set `HIPPO_GRAPH_PROVIDER=opencode-go` and `OPENCODE_API_KEY` in your Git-ignored `.env`, then rerun Compose. By default, this mode sends entity and fact text, resolution context, and search queries to OpenCode Go. Go supports those graph workloads through its Decisions and Embeddings APIs. [OpenCode Go usage](https://opencode.ai/docs/console/go/#where-can-i-use-it)
 
-Each mode keeps its own vault graph. Re-ingest a vault after switching modes, then repeat the same command to verify unchanged revisions are skipped. Graphiti uses ingestion time as the episode's reference time and returns facts with source revisions and effective dates when available.
+Set `HIPPO_OPENCODE_MODEL=deepseek-v4.1-flash` to use Go for extraction too. This also sends the note text to OpenCode Go. [OpenCode Go models](https://opencode.ai/docs/console/go/#models)
+
+Set `HIPPO_GRAPH_EMBEDDING_PROVIDER=ollama` to use local embeddings with Go extraction. The local default is `HIPPO_OLLAMA_EMBEDDING_MODEL=embeddinggemma-2:latest`. [Ollama model card](https://ollama.com/library/embeddinggemma-2)
+
+Each provider and embedding model combination keeps its own vault graph. Re-ingest a vault after switching combinations, then repeat the same command to verify unchanged revisions are skipped. Graphiti uses ingestion time as the episode's reference time and returns facts with source revisions and effective dates when available.
 
 ## How it works
 
