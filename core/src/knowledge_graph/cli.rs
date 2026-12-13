@@ -38,11 +38,6 @@ enum GraphCommand {
         #[arg(hide = true, value_name = "NOTE_ID", value_parser = value_parser!(i64).range(1..), conflicts_with_all = ["note_id", "vault_id"])]
         legacy_note_id: Option<i64>,
     },
-    /// Extract entity mentions from a captured note with GLiNER.
-    Entities {
-        #[arg(value_parser = value_parser!(i64).range(1..))]
-        note_id: i64,
-    },
     /// Search graph facts for a note, a vault, or all registered vaults by default.
     Search {
         /// Search facts sourced from this note ID.
@@ -157,14 +152,6 @@ impl GraphArgs {
                 let facts = graph.search_scope(catalog, &vaults, note_id, &query, limit)?;
                 progress.finish_and_clear();
                 println!("{}", serde_json::to_string_pretty(&facts)?);
-            }
-            GraphCommand::Entities { note_id } => {
-                let note = vault::read_capture(&db, note_id)?;
-                let output = serde_json::json!({
-                    "source": {"note_id": note.id, "revision": note.revision, "path": note.path},
-                    "entities": graph.entities(&note.content)?,
-                });
-                println!("{}", serde_json::to_string_pretty(&output)?);
             }
             GraphCommand::Status => unreachable!(),
         }

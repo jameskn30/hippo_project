@@ -121,11 +121,6 @@ impl Client {
         self.decode(self.http.post(self.url("search")).send_json(&payload))
     }
 
-    pub fn entities(&self, content: &str) -> Result<Vec<EntityMention>> {
-        let payload = json!({"content": content});
-        self.decode(self.http.post(self.url("entities")).send_json(&payload))
-    }
-
     fn url(&self, route: &str) -> String {
         format!("{}/{route}", self.endpoint)
     }
@@ -182,13 +177,4 @@ pub struct Source {
     pub note_id: i64,
     pub revision: i64,
     pub path: String,
-}
-
-#[derive(Deserialize, Serialize)]
-pub struct EntityMention {
-    pub label: String,
-    pub text: String,
-    pub start: usize,
-    pub end: usize,
-    pub confidence: f64,
 }

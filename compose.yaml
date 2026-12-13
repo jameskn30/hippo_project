@@ -3,8 +3,6 @@ services:
     build: ./knowledge_graph
     environment:
       NEO4J_URI: bolt://neo4j:7687
-      HF_HOME: /models/huggingface
-      HF_HUB_DISABLE_TELEMETRY: "1"
       GRAPHITI_TELEMETRY_ENABLED: "false"
       HIPPO_GRAPH_PROVIDER:
       HIPPO_OLLAMA_URL: ${HIPPO_OLLAMA_URL:-http://host.docker.internal:11434/v1}
@@ -12,10 +10,9 @@ services:
       HIPPO_OLLAMA_EMBEDDING_MODEL:
       HIPPO_GRAPH_EMBEDDING_PROVIDER:
       HIPPO_OPENCODE_MODEL:
+      HIPPO_OPENCODE_EXTRACTION_THINKING:
       OPENCODE_API_KEY:
       LLM_INFERENCE_TIMEOUT:
-    volumes:
-      - gliner_models:/models/huggingface
     ports:
       - "127.0.0.1:${HIPPO_GRAPH_PORT:-8765}:8000"
     depends_on:
@@ -45,4 +42,3 @@ services:
 
 volumes:
   knowledge_graph_data:
-  gliner_models:

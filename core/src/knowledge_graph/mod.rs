@@ -4,4 +4,4 @@ mod cli;
 mod client;
 
 pub use cli::GraphArgs;
-pub use client::{Client, EntityMention, EpisodeReceipt, Fact, Source};
+pub use client::{Client, EpisodeReceipt, Fact, Source};

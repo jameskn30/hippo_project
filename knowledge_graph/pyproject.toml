@@ -4,14 +4,12 @@ version = "0.1.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.168,<1",
-    "gliner2[local]==2.2.0",
     "graphiti-core==0.32.1",
     "httpx>=0.28,<1",
     "neo4j>=5.26,<7",
     "openai>=1.91,<3",
     "pydantic>=2,<3",
     "pydantic-settings>=2,<3",
-    "torch>=2.9,<3",
     "uvicorn>=0.56,<1",
 ]
 
@@ -21,11 +19,3 @@ build-backend = "uv_build"
 
 [tool.uv.build-backend]
 module-name = "knowledge_graph"
-
-[tool.uv.sources]
-torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
-
-[[tool.uv.index]]
-name = "pytorch-cpu"
-url = "https://download.pytorch.org/whl/cpu"
-explicit = true

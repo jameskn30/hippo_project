@@ -43,7 +43,7 @@ enum Command {
         #[command(subcommand)]
         command: vault_cli::VaultCommand,
     },
-    /// Extract entities, import notes, and search the knowledge graph.
+    /// Import notes and search the knowledge graph.
     #[command(arg_required_else_help = true)]
     Graph(knowledge_graph::GraphArgs),
     /// Validate one Markdown tree and seed its missing active notes.

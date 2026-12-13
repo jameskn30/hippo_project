@@ -16,12 +16,13 @@ class Settings(BaseSettings):
     )
 
     neo4j_uri: str = Field(default="", min_length=1, validation_alias="NEO4J_URI")
-    hippo_graph_provider: Literal["gliner", "ollama", "opencode-go"] = "gliner"
+    hippo_graph_provider: Literal["ollama", "opencode-go"] = "ollama"
     hippo_graph_embedding_provider: EmbeddingProvider | None = None
     hippo_ollama_url: str = "http://127.0.0.1:11434/v1"
     hippo_ollama_model: str = "qwen3:4b-instruct-2507-q4_K_M"
     hippo_ollama_embedding_model: str = "embeddinggemma-2:latest"
     hippo_opencode_model: str | None = None
+    hippo_opencode_extraction_thinking: bool = False
     opencode_api_key: SecretStr | None = None
     llm_inference_timeout: PositiveInt = 120
 

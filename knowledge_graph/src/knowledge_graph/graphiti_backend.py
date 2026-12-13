@@ -2,7 +2,7 @@ from asyncio import to_thread
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from hashlib import sha256
 from uuid import uuid4
@@ -25,10 +25,12 @@ from graphiti_core.search.search_config_recipes import EDGE_HYBRID_SEARCH_RRF
 from graphiti_core.search.search_filters import SearchFilters
 from httpx import AsyncClient, Request
 from neo4j import AsyncDriver
-from openai import AsyncOpenAI, NotFoundError
+from openai import DEFAULT_CONNECTION_LIMITS, AsyncOpenAI, NotFoundError
 
 from .config import Settings
+from .ingest_timing import TimedModelClient
 from .models import Fact, Source
+from .opencode_extraction import OpenCodeExtractionClient, OpenCodeHttpClient
 
 GO_URL = "https://opencode.ai/inference/go/openai/v1"
 GO_EMBEDDING = "text-embedding-3-small"
@@ -57,7 +59,9 @@ async def _ensure_ollama_model(client: AsyncOpenAI, model: str) -> None:
 async def _open_opencode(
     stack: AsyncExitStack, key: str
 ) -> tuple[AsyncOpenAI, PromptRoutes]:
-    http = AsyncClient(timeout=30, event_hooks={"request": [_set_go_session]})
+    http = OpenCodeHttpClient(
+        "opencode_go", timeout=30, event_hooks={"request": [_set_go_session]}
+    )
     client = await stack.enter_async_context(
         AsyncOpenAI(
             base_url=GO_URL,
@@ -92,6 +96,15 @@ class GraphitiBackend:
         # Keep legacy captures and each embedding space independent.
         scope = f"{self.provider}/{self.embedding_model}/{vault_group}"
         return f"hippo-{sha256(scope.encode()).hexdigest()}"
+
+    async def find_capture(self, group_id: str, name: str) -> str | None:
+        result = await self.neo4j.execute_query(
+            "MATCH (e:Episodic {group_id: $group_id, name: $name}) RETURN e.uuid AS uuid LIMIT 1",
+            group_id=group_id,
+            name=name,
+            database_="neo4j",
+        )
+        return result.records[0]["uuid"] if result.records else None
 
     async def ingest(
         self, group_id: str, name: str, content: str, source: Source
@@ -193,11 +206,18 @@ async def open_graphiti(settings: Settings) -> AsyncIterator[GraphitiBackend]:
             go_client, routes = await _open_opencode(stack, go_key)
         ollama_client: AsyncOpenAI | None = None
         if not go_model or local_embeddings:
+            http = TimedModelClient(
+                "ollama",
+                timeout=settings.llm_inference_timeout,
+                limits=DEFAULT_CONNECTION_LIMITS,
+                follow_redirects=True,
+            )
             ollama_client = await stack.enter_async_context(
                 AsyncOpenAI(
                     base_url=settings.hippo_ollama_url,
                     api_key="ollama",
                     timeout=settings.llm_inference_timeout,
+                    http_client=http,
                 )
             )
             local_models = {embed_model} if local_embeddings else set()
@@ -230,6 +250,23 @@ async def open_graphiti(settings: Settings) -> AsyncIterator[GraphitiBackend]:
                 structured_output_mode="json_object" if go_model else "json_schema",
             )
         ).model(generation_model)
+        if go_model:
+            extraction = LLMTransport(
+                OpenCodeExtractionClient(
+                    config,
+                    generation_client,
+                    thinking=settings.hippo_opencode_extraction_thinking,
+                )
+            ).model(go_model)
+            routes = replace(
+                routes or PromptRoutes(),
+                extract_nodes=PromptRoutes.ExtractNodes(
+                    extract_message=extraction,
+                    extract_json=extraction,
+                    extract_text=extraction,
+                ),
+                extract_edges=PromptRoutes.ExtractEdges(edge=extraction),
+            )
 
         # Graphiti 0.32 schedules index creation if the driver starts on the event loop.
         driver = await to_thread(Neo4jDriver, settings.neo4j_uri, None, None)
@@ -247,6 +284,10 @@ async def open_graphiti(settings: Settings) -> AsyncIterator[GraphitiBackend]:
         )
         stack.push_async_callback(graph.close)
         await graph.build_indices_and_constraints()
+        await driver.execute_query(
+            "CREATE INDEX hippo_episode_group_name IF NOT EXISTS "
+            "FOR (episode:Episodic) ON (episode.group_id, episode.name)"
+        )
         await driver.execute_query("CALL db.awaitIndexes(30)")
         yield GraphitiBackend(
             graph, driver.client, settings.hippo_graph_provider, embed_model
