@@ -27,13 +27,16 @@ pub struct GraphArgs {
 enum GraphCommand {
     /// Check whether the graph service is ready.
     Status,
-    /// Ingest one captured note or every active capture in a vault.
+    /// Ingest one captured note, a vault, or all registered vaults by default.
     Ingest {
-        #[arg(value_parser = value_parser!(i64).range(1..), required_unless_present = "vault_id", conflicts_with = "vault_id")]
+        /// Ingest the current capture for this note ID.
+        #[arg(long = "note", value_name = "NOTE_ID", value_parser = value_parser!(i64).range(1..), conflicts_with = "vault_id")]
         note_id: Option<i64>,
         /// Ingest the current captures for this vault ID.
         #[arg(long = "vault", value_name = "VAULT_ID", value_parser = value_parser!(i64).range(1..))]
         vault_id: Option<i64>,
+        #[arg(hide = true, value_name = "NOTE_ID", value_parser = value_parser!(i64).range(1..), conflicts_with_all = ["note_id", "vault_id"])]
+        legacy_note_id: Option<i64>,
     },
     /// Extract entity mentions from a captured note with GLiNER.
     Entities {
@@ -69,9 +72,18 @@ impl GraphArgs {
             GraphCommand::Ingest {
                 vault_id: Some(vault_id),
                 ..
-            } => ingest_vault(&graph, &db, catalog, vault_id)?,
-            GraphCommand::Ingest { note_id, .. } => {
-                let note_id = note_id.context("Provide a note ID or --vault")?;
+            } => {
+                let vault = vault::get_vault(&db, vault_id)?;
+                ingest_vault(&graph, &db, catalog, &vault)?;
+            }
+            GraphCommand::Ingest {
+                note_id: Some(note_id),
+                ..
+            }
+            | GraphCommand::Ingest {
+                legacy_note_id: Some(note_id),
+                ..
+            } => {
                 let note = vault::read_capture(&db, note_id)?;
                 let vault = vault::get_vault(&db, note.vault_id)?;
                 let progress = ingest_progress(None)?;
@@ -90,6 +102,15 @@ impl GraphArgs {
                     "{action} note {} revision {} as episode {}.",
                     note.id, note.revision, receipt.episode_id
                 );
+            }
+            GraphCommand::Ingest { .. } => {
+                let vaults = vault::list(&db)?;
+                if vaults.is_empty() {
+                    println!("No vaults registered.");
+                }
+                for vault in &vaults {
+                    ingest_vault(&graph, &db, catalog, vault)?;
+                }
             }
             GraphCommand::Search {
                 vault_id,
@@ -114,8 +135,13 @@ impl GraphArgs {
     }
 }
 
-fn ingest_vault(graph: &Client, db: &Connection, catalog: &str, vault_id: i64) -> Result<()> {
-    let vault = vault::get_vault(db, vault_id)?;
+fn ingest_vault(
+    graph: &Client,
+    db: &Connection,
+    catalog: &str,
+    vault: &vault::Vault,
+) -> Result<()> {
+    let vault_id = vault.id;
     let mut total = vault::active_note_count(db, vault_id)?;
     let progress = ingest_progress(Some(total))?;
     let mut cursor = 0;
@@ -141,7 +167,7 @@ fn ingest_vault(graph: &Client, db: &Connection, catalog: &str, vault_id: i64) -
                     note.id, note.revision
                 ),
             );
-            let receipt = graph.ingest(catalog, &vault, &note).with_context(|| {
+            let receipt = graph.ingest(catalog, vault, &note).with_context(|| {
                 format!(
                     "Ingest note {} revision {} from vault {vault_id}",
                     note.id, note.revision
