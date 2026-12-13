@@ -10,6 +10,7 @@ dependencies = [
     "neo4j>=5.26,<7",
     "openai>=1.91,<3",
     "pydantic>=2,<3",
+    "pydantic-settings>=2,<3",
     "torch>=2.9,<3",
     "uvicorn>=0.56,<1",
 ]

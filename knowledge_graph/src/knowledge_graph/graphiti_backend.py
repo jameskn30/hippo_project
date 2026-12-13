@@ -5,7 +5,6 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
-from os import environ
 from uuid import uuid4
 
 from graphiti_core import Graphiti
@@ -26,10 +25,10 @@ from graphiti_core.search.search_config_recipes import EDGE_HYBRID_SEARCH_RRF
 from httpx import AsyncClient, Request
 from openai import AsyncOpenAI, NotFoundError
 
+from .config import Settings
 from .models import Fact, Source
 
 GO_URL = "https://opencode.ai/inference/go/openai/v1"
-OLLAMA_EMBEDDING = "embeddinggemma-2:latest"
 GO_EMBEDDING = "text-embedding-3-small"
 GO_DECISION = "jev-1.14"
 _go_session: ContextVar[str | None] = ContextVar("go_session", default=None)
@@ -110,34 +109,16 @@ class GraphitiBackend:
 
 
 @asynccontextmanager
-async def open_graphiti(uri: str, provider: str) -> AsyncIterator[GraphitiBackend]:
+async def open_graphiti(settings: Settings) -> AsyncIterator[GraphitiBackend]:
     go_key = (
-        environ.get("OPENCODE_API_KEY", "").strip() if provider == "opencode-go" else ""
+        settings.opencode_api_key.get_secret_value().strip()
+        if settings.graph_provider == "opencode-go" and settings.opencode_api_key
+        else ""
     )
-    if provider == "opencode-go" and not go_key:
-        raise ValueError(
-            "OPENCODE_API_KEY is required for the opencode-go graph provider"
-        )
-
-    ollama_url = environ.get("HIPPO_OLLAMA_URL", "http://127.0.0.1:11434/v1")
-    ollama_model = environ.get("HIPPO_OLLAMA_MODEL", "qwen3:4b-instruct-2507-q4_K_M")
-    go_model = environ.get("HIPPO_OPENCODE_MODEL", "").strip() if go_key else ""
-    generation_model = go_model or ollama_model
-    embedding_provider = environ.get("HIPPO_GRAPH_EMBEDDING_PROVIDER", "").strip() or (
-        "opencode-go" if go_key else "ollama"
-    )
-    if embedding_provider not in {"ollama", "opencode-go"}:
-        raise ValueError("HIPPO_GRAPH_EMBEDDING_PROVIDER must be ollama or opencode-go")
-    if embedding_provider == "opencode-go" and not go_key:
-        raise ValueError(
-            "OpenCode Go embeddings require the opencode-go graph provider"
-        )
-    local_embeddings = embedding_provider == "ollama"
-    embed_model = (
-        environ.get("HIPPO_OLLAMA_EMBEDDING_MODEL", OLLAMA_EMBEDDING)
-        if local_embeddings
-        else GO_EMBEDDING
-    )
+    go_model = settings.opencode_model if go_key else None
+    generation_model = go_model or settings.ollama_model
+    local_embeddings = settings.resolved_embedding_provider == "ollama"
+    embed_model = settings.ollama_embedding_model if local_embeddings else GO_EMBEDDING
     async with AsyncExitStack() as stack:
         go_client: AsyncOpenAI | None = None
         routes = None
@@ -171,7 +152,11 @@ async def open_graphiti(uri: str, provider: str) -> AsyncIterator[GraphitiBacken
         ollama_client: AsyncOpenAI | None = None
         if not go_model or local_embeddings:
             ollama_client = await stack.enter_async_context(
-                AsyncOpenAI(base_url=ollama_url, api_key="ollama", timeout=120)
+                AsyncOpenAI(
+                    base_url=settings.ollama_url,
+                    api_key="ollama",
+                    timeout=settings.llm_inference_timeout,
+                )
             )
             local_models = {embed_model} if local_embeddings else set()
             if not go_model:
@@ -182,6 +167,10 @@ async def open_graphiti(uri: str, provider: str) -> AsyncIterator[GraphitiBacken
         generation_client = go_client if go_model else ollama_client
         embed_client = ollama_client if local_embeddings else go_client
         assert generation_client is not None and embed_client is not None
+        if go_model:
+            generation_client = generation_client.with_options(
+                timeout=settings.llm_inference_timeout, max_retries=1
+            )
         dimension = 1536
         if local_embeddings:
             probe = await embed_client.embeddings.create(
@@ -201,7 +190,7 @@ async def open_graphiti(uri: str, provider: str) -> AsyncIterator[GraphitiBacken
         ).model(generation_model)
 
         # Graphiti 0.32 schedules index creation if the driver starts on the event loop.
-        driver = await to_thread(Neo4jDriver, uri, None, None)
+        driver = await to_thread(Neo4jDriver, settings.neo4j_uri, None, None)
         graph = Graphiti(
             graph_driver=driver,
             llm_runtime=LLMRuntime(model=generation, routes=routes),
@@ -216,4 +205,4 @@ async def open_graphiti(uri: str, provider: str) -> AsyncIterator[GraphitiBacken
         )
         stack.push_async_callback(graph.close)
         await graph.build_indices_and_constraints()
-        yield GraphitiBackend(graph, provider, embed_model)
+        yield GraphitiBackend(graph, settings.graph_provider, embed_model)

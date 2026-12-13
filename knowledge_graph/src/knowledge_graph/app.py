@@ -1,14 +1,16 @@
 from asyncio import Lock, to_thread
 from contextlib import AsyncExitStack, asynccontextmanager
 from hashlib import sha256
-from os import environ
 from typing import Annotated
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
+from httpx import TimeoutException
 from neo4j import AsyncGraphDatabase
+from openai import APITimeoutError
 from pydantic import BaseModel, Field, StringConstraints
 
 from . import store
+from .config import Settings
 from .entities import Mention, extract_graph, extract_mentions
 from .graphiti_backend import open_graphiti
 from .models import Fact, Source
@@ -39,20 +41,18 @@ class EntityInput(BaseModel):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    uri = environ["NEO4J_URI"]
-    provider = environ.get("HIPPO_GRAPH_PROVIDER", "gliner")
-    if provider not in {"gliner", "ollama", "opencode-go"}:
-        raise ValueError("HIPPO_GRAPH_PROVIDER must be gliner, ollama, or opencode-go")
-
+    settings = Settings()
     async with AsyncExitStack() as stack:
-        driver = await stack.enter_async_context(AsyncGraphDatabase.driver(uri))
+        driver = await stack.enter_async_context(
+            AsyncGraphDatabase.driver(settings.neo4j_uri)
+        )
         await store.initialize(driver)
         app.state.driver = driver
         app.state.model_lock = Lock()
         app.state.graphiti = (
             None
-            if provider == "gliner"
-            else await stack.enter_async_context(open_graphiti(uri, provider))
+            if settings.graph_provider == "gliner"
+            else await stack.enter_async_context(open_graphiti(settings))
         )
         yield
 
@@ -81,7 +81,15 @@ async def ingest(payload: Ingest, request: Request) -> EpisodeReceipt:
             return EpisodeReceipt(episode_id=existing, already_ingested=True)
 
         if graphiti:
-            episode_id = await graphiti.ingest(group_id, name, payload.content, source)
+            try:
+                episode_id = await graphiti.ingest(
+                    group_id, name, payload.content, source
+                )
+            except (APITimeoutError, TimeoutException) as error:
+                raise HTTPException(
+                    status_code=504,
+                    detail="The graph model timed out during ingestion.",
+                ) from error
             return EpisodeReceipt(episode_id=episode_id, already_ingested=False)
 
         entities, facts = await to_thread(extract_graph, payload.content)

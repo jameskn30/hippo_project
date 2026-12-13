@@ -1,6 +1,6 @@
 use std::{env, time::Duration};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -70,7 +70,17 @@ impl Client {
             "source": {"note_id": note.id, "revision": note.revision, "path": note.path},
             "content": note.content,
         });
-        self.decode(self.http.post(self.url("ingest")).send_json(&payload))
+        let response = self
+            .http
+            .post(self.url("ingest"))
+            .config()
+            .timeout_global(Some(Duration::from_secs(600)))
+            .build()
+            .send_json(&payload);
+        if matches!(response, Err(ureq::Error::StatusCode(504))) {
+            bail!("The graph model timed out during ingestion. Retry this note or vault.");
+        }
+        self.decode(response)
     }
 
     pub fn search(

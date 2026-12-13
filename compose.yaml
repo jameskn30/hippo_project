@@ -13,6 +13,7 @@ services:
       HIPPO_GRAPH_EMBEDDING_PROVIDER: ${HIPPO_GRAPH_EMBEDDING_PROVIDER:-}
       HIPPO_OPENCODE_MODEL: ${HIPPO_OPENCODE_MODEL:-}
       OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
+      LLM_INFERENCE_TIMEOUT: ${LLM_INFERENCE_TIMEOUT:-120}
     volumes:
       - gliner_models:/models/huggingface
     ports:
