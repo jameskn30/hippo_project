@@ -5,6 +5,11 @@ services:
       NEO4J_URI: bolt://neo4j:7687
       HF_HOME: /models/huggingface
       HF_HUB_DISABLE_TELEMETRY: "1"
+      GRAPHITI_TELEMETRY_ENABLED: "false"
+      HIPPO_GRAPH_PROVIDER: ${HIPPO_GRAPH_PROVIDER:-gliner}
+      HIPPO_OLLAMA_URL: ${HIPPO_OLLAMA_URL:-http://host.docker.internal:11434/v1}
+      HIPPO_OLLAMA_MODEL: ${HIPPO_OLLAMA_MODEL:-qwen3:4b-instruct-2507-q4_K_M}
+      OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
     volumes:
       - gliner_models:/models/huggingface
     ports:
