@@ -20,8 +20,9 @@ from graphiti_core.llm_client import (
     openai_decisions_prompt_overrides,
 )
 from graphiti_core.llm_client.openai_generic_client import OpenAIGenericClient
-from graphiti_core.nodes import EpisodeType, EpisodicNode
+from graphiti_core.nodes import EpisodeType
 from graphiti_core.search.search_config_recipes import EDGE_HYBRID_SEARCH_RRF
+from graphiti_core.search.search_filters import SearchFilters
 from httpx import AsyncClient, Request
 from neo4j import AsyncDriver
 from openai import AsyncOpenAI, NotFoundError
@@ -109,32 +110,67 @@ class GraphitiBackend:
             _go_session.reset(token)
         return result.episode.uuid
 
-    async def search(self, group_id: str, query: str, limit: int) -> list[Fact]:
+    async def search(
+        self, group_ids: list[str], query: str, limit: int, note_prefix: str | None
+    ) -> list[Fact]:
+        filters = None
+        if note_prefix is not None:
+            candidates = await self.neo4j.execute_query(
+                """
+                MATCH (episode:Episodic)
+                WHERE episode.group_id IN $group_ids AND episode.name STARTS WITH $note_prefix
+                UNWIND episode.entity_edges AS edge_id
+                MATCH ()-[edge:RELATES_TO {uuid: edge_id}]->()
+                WHERE edge.group_id = episode.group_id AND episode.uuid IN edge.episodes
+                RETURN DISTINCT edge_id
+                """,
+                group_ids=group_ids,
+                note_prefix=note_prefix,
+                database_="neo4j",
+            )
+            if not candidates.records:
+                return []
+            filters = SearchFilters(
+                edge_uuids=[row["edge_id"] for row in candidates.records]
+            )
+
         config = EDGE_HYBRID_SEARCH_RRF.model_copy(update={"limit": limit})
-        results = await self.graph.search_(query, config=config, group_ids=[group_id])
+        results = await self.graph.search_(
+            query, config=config, group_ids=group_ids, search_filter=filters
+        )
         episode_ids = {
             episode_id for edge in results.edges for episode_id in edge.episodes
         }
-        episodes = (
-            await EpisodicNode.get_by_uuids(
-                self.graph.driver, sorted(episode_ids), group_id=group_id
+        sources: dict[tuple[str, str], Source] = {}
+        if episode_ids:
+            episodes = await self.neo4j.execute_query(
+                """
+                MATCH (episode:Episodic)
+                WHERE episode.uuid IN $episode_ids AND episode.group_id IN $group_ids
+                  AND ($note_prefix IS NULL OR episode.name STARTS WITH $note_prefix)
+                RETURN episode.group_id AS group_id, episode.uuid AS uuid,
+                       episode.source_description AS source
+                """,
+                episode_ids=list(episode_ids),
+                group_ids=group_ids,
+                note_prefix=note_prefix,
+                database_="neo4j",
             )
-            if episode_ids
-            else []
-        )
-        sources = {
-            episode.uuid: Source.model_validate_json(episode.source_description)
-            for episode in episodes
-        }
+            sources = {
+                (row["group_id"], row["uuid"]): Source.model_validate_json(
+                    row["source"]
+                )
+                for row in episodes.records
+            }
         return [
             Fact(
                 text=edge.fact,
                 valid_at=edge.valid_at,
                 invalid_at=edge.invalid_at,
                 sources=[
-                    sources[uuid]
+                    sources[edge.group_id, uuid]
                     for uuid in dict.fromkeys(edge.episodes)
-                    if uuid in sources
+                    if (edge.group_id, uuid) in sources
                 ],
             )
             for edge in results.edges

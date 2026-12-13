@@ -90,11 +90,34 @@ impl Client {
         query: &str,
         limit: i64,
     ) -> Result<Vec<Fact>> {
+        self.search_scope(catalog, std::slice::from_ref(vault), None, query, limit)
+    }
+
+    pub(super) fn search_scope(
+        &self,
+        catalog: &str,
+        vaults: &[Vault],
+        note_id: Option<i64>,
+        query: &str,
+        limit: i64,
+    ) -> Result<Vec<Fact>> {
         ensure!(
             !query.trim().is_empty(),
             "Graph search query must not be blank"
         );
-        let payload = json!({"group_id": group_id(catalog, vault), "query": query, "limit": limit});
+        let payload = match vaults {
+            [] => return Ok(Vec::new()),
+            [vault] if note_id.is_none() => {
+                json!({"group_id": group_id(catalog, vault), "query": query, "limit": limit})
+            }
+            _ => {
+                let group_ids: Vec<_> = vaults
+                    .iter()
+                    .map(|vault| group_id(catalog, vault))
+                    .collect();
+                json!({"group_ids": group_ids, "note_id": note_id, "query": query, "limit": limit})
+            }
+        };
         self.decode(self.http.post(self.url("search")).send_json(&payload))
     }
 
